@@ -14,11 +14,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, *options):
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.process = subprocess.Popen(
-            [os.path.join(ROOT, "ymir")], stdin=self.slave, stdout=self.slave, stderr=self.slave,
+            [os.path.join(ROOT, "ymir"), *options], stdin=self.slave, stdout=self.slave, stderr=self.slave,
             start_new_session=True)
         self.output = ""
 
@@ -101,3 +101,7 @@ for sent in (signal.SIGTERM, signal.SIGHUP):
     session.expect("Linux version")
     session.process.send_signal(sent)
     session.check_terminal_restored(sent.name)
+
+session = Session("--kernel", "/missing")  # Fails after the switch to raw mode.
+session.expect("Kernel not found")
+session.check_terminal_restored("an exception")
