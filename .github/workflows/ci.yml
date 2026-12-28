@@ -30,14 +30,21 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: fixtures
         with:
           path: |
             fixtures
             !fixtures/work
-          key: fixtures-${{ hashFiles('scripts/**') }}
+          key: fixtures-${{ hashFiles('scripts/build-*.sh', 'scripts/common.sh', 'scripts/versions.sh', 'scripts/Dockerfile', 'scripts/guest/**') }}
       - if: steps.fixtures.outputs.cache-hit != 'true'
         run: scripts/fixtures.sh
+      - if: steps.fixtures.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            fixtures
+            !fixtures/work
+          key: ${{ steps.fixtures.outputs.cache-primary-key }}
       - run: sudo apt-get update && sudo apt-get install -y device-tree-compiler
       - run: mvn -B verify -Pboot

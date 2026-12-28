@@ -17,7 +17,7 @@ checkout() { # url commit-or-tag directory
 
 unpack() { # url sha256 directory
   [ -f "$work/$3/.unpacked" ] && return
-  curl -fsSL "$1" -o "$work/$3.archive"
+  curl -fsSL --retry 6 --retry-max-time 600 "$1" -o "$work/$3.archive"
   echo "$2  $work/$3.archive" | sha256sum -c --quiet
   mkdir -p "$work/$3"
   tar xf "$work/$3.archive" -C "$work/$3" --strip-components=1
