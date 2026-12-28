@@ -68,10 +68,11 @@ public final class Machine implements AutoCloseable {
     hart =
         new Hart(
             bus,
-            configuration.fast() ? ram : null,
+            ram,
             new AddressTranslator(ram, configuration.tlbEnabled()),
             clint::time,
-            MemoryMap.RAM_BASE);
+            MemoryMap.RAM_BASE,
+            configuration.engine());
   }
 
   private InterruptLine hartLine(final int interrupt) {

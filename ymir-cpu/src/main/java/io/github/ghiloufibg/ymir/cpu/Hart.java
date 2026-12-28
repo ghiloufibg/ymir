@@ -35,21 +35,29 @@ public final class Hart {
   private boolean attentionNeeded;
   private ExecutionListener listener;
 
-  /**
-   * @param fastMemory the RAM behind the bus, or null to use only the reference interpreter
-   */
   public Hart(
       final Bus bus,
-      final Ram fastMemory,
+      final Ram ram,
       final AddressTranslator translator,
       final LongSupplier time,
-      final long resetAddress) {
+      final long resetAddress,
+      final Engine engine) {
     this.bus = bus;
     this.translator = translator;
     this.control = new ControlRegisters(translator, time);
     this.pc = resetAddress;
     this.fastInterpreter =
-        fastMemory == null ? null : new FastInterpreter(this, registers, fastMemory);
+        engine == Engine.REFERENCE
+            ? null
+            : new FastInterpreter(this, registers, ram, compiler(engine, ram));
+  }
+
+  private static Compiler compiler(final Engine engine, final Ram ram) {
+    return switch (engine) {
+      case COMPILER -> Compiler.inBackground(ram);
+      case EAGER_COMPILER -> Compiler.eager(ram);
+      default -> null;
+    };
   }
 
   public ControlRegisters control() {

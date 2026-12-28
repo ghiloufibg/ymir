@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.console;
 
 import io.github.ghiloufibg.ymir.core.YmirConfigurationException;
+import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.machine.BootImages;
 import io.github.ghiloufibg.ymir.machine.ClockMode;
 import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
@@ -29,6 +30,7 @@ record Options(
         --append TEXT      kernel command line
         --memory MIB       RAM size, 256 by default
         --deterministic    let time follow executed instructions instead of the host's clock
+        --interpret        never compile guest code to Java bytecode
         --until TEXT       stop when the guest prints this, and report the speed
         --debug            start in the debugger
         --symbols FILE     System.map of the kernel, for the debugger
@@ -51,6 +53,7 @@ record Options(
     String until = null;
     long memory = MachineConfiguration.DEFAULT_RAM_SIZE;
     ClockMode clock = ClockMode.REAL_TIME;
+    Engine engine = Engine.COMPILER;
     boolean debug = false;
     boolean verbose = false;
 
@@ -68,6 +71,7 @@ record Options(
         case "--until" -> until = value(option, remaining);
         case "--memory" -> memory = megabytes(value(option, remaining));
         case "--deterministic" -> clock = ClockMode.DETERMINISTIC;
+        case "--interpret" -> engine = Engine.INTERPRETER;
         case "--debug" -> debug = true;
         case "--verbose" -> verbose = true;
         default -> throw new YmirConfigurationException("Unknown option: " + option);
@@ -81,7 +85,7 @@ record Options(
     }
     return new Options(
         new BootImages(firmware, kernel, Optional.ofNullable(initrd), commandLine),
-        new MachineConfiguration(memory, clock, true, true),
+        new MachineConfiguration(memory, clock, true, engine),
         Optional.ofNullable(disk),
         debug,
         Optional.ofNullable(symbols),

@@ -2,7 +2,7 @@
 
 A RISC-V system emulator written from scratch in Java: a 64-bit CPU with privilege levels, virtual memory, interrupts and devices, complete enough to boot the real Linux kernel to a shell prompt, inside a Java program.
 
-**Status**: milestones M0 to M9 are implemented. The goals after v1.0 are not started.
+**Status**: milestones M0 to M9 and the JIT compiler (S1) are implemented. S2 to S5 are not started.
 
 ## Quick start
 
@@ -39,14 +39,22 @@ With `--deterministic`, time follows executed instructions, so every run is iden
 
 ## Speed
 
-| | Reference interpreter | Fast interpreter |
-|---|---|---|
-| Instructions per second | 41 million | 110 million |
-| Time to the shell prompt | 0.85 s | 0.34 s |
+| | Reference interpreter | Fast interpreter | JIT compiler |
+|---|---|---|---|
+| Instructions per second | 37 million | 111 million | 216 million |
+| Time to the shell prompt | 0.86 s | 0.33 s | 0.39 s |
 
-These are medians of `scripts/benchmark.sh`: a mix of `dd`, `md5sum`, shell loops and directory listings, after a boot from the virtio disk in the deterministic clock mode. In a new JVM the first boot takes about 1.2 s, most of it for compiling Ymir itself. Runs differ by a few percent. Host: a cloud virtual machine with an Intel Xeon at 2.30 GHz, Linux, and OpenJDK 25.0.1.
+These are medians of three runs of `scripts/benchmark.sh`: a mix of `dd`, `md5sum`, shell loops and directory listings, after a boot from the virtio disk in the deterministic clock mode. In a new JVM the first boot takes about 1.2 s, most of it for compiling Ymir itself. Runs differ by about 10 percent. The compiler gains little in a short boot, and most in long loops: a loop of plain arithmetic reaches several billion instructions per second, and one that mostly calls functions or accesses memory about 500 million.
 
-Executing instructions allocates no memory. `FastInterpreterTest` checks it with the JVM's allocation counter. In a profile of the benchmark, Java Flight Recorder saw 38 MB allocated over about 2.5 billion instructions, for the start of the JVM, loading images, decoding pages and disk transfers.
+Host: a cloud virtual machine with an Intel Xeon at 2.30 GHz, Linux, and OpenJDK 25.0.1.
+
+Executing instructions allocates no memory. `EngineTest` checks it with the JVM's allocation counter. In a profile of the benchmark without the JIT compiler, Java Flight Recorder saw 38 MB allocated over about 2.5 billion instructions, for the start of the JVM, loading images, decoding pages and disk transfers.
+
+### How the compiler works
+
+Once execution has jumped to an instruction 10,000 times, a background thread compiles the code reachable from there within its page, up to 60 instructions, into one Java method with the Class-File API. Guest registers become local variables, and HotSpot turns the method into machine code. `--interpret` turns the compiler off.
+
+The guest cannot tell the difference. Compiled code counts instructions exactly and stops at the same instruction as the interpreter would, so interrupts arrive at the same moment. Anything uncommon, such as a TLB miss, a device or a system instruction, goes back to the interpreter. `EngineTest` compares the complete state with the reference interpreter at short intervals: for the official tests, for random programs, and for a Linux boot in which all code is compiled on its first use.
 
 ## Scope
 
@@ -206,7 +214,7 @@ Independent of each other, in suggested order:
 
 | | Goal | Proof that it works |
 |---|---|---|
-| S1 | JIT with the Class-File API | Same traces as the interpreter, with a measured speed-up |
+| S1 | JIT with the Class-File API (**done**) | Same traces as the interpreter, with a measured speed-up |
 | S2 | Save and restore | A restored machine continues with an identical trace |
 | S3 | F and D extensions | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
 | S4 | virtio-net with user-mode networking | The guest downloads a file |
@@ -222,6 +230,7 @@ Independent of each other, in suggested order:
 | Small scripts build the images instead of Buildroot | Everything comes from GitHub and the Ubuntu archive at pinned versions, and the root filesystem is only BusyBox on musl |
 | `mstatus.FS` is writable although there is no floating point | The specification allows it, and Spike does the same, so traces stay comparable |
 | Two interpreters: a plain reference one and a fast one | The fast one handles only common instructions and hands the rest over. Tests compare the state of both, during a whole Linux boot too. Tracing uses the reference one |
+| Compiled code calls a method for every memory access instead of inlining it | Inlined memory segment accesses make loops faster, but take HotSpot so long to compile that Linux ran slower overall |
 | Any write to a page of RAM drops its decoded instructions | Cached instructions can never be stale, so `fence.i` has nothing to do |
 | Linux boots are compared between two runs of Ymir, not with Spike | The two machines have different devices and timers, so their traces legitimately diverge |
 | The boot test is not part of the default `mvn verify` | The `pre-commit` hook runs `mvn verify`, which must stay fast. CI always runs the boot test |

@@ -1,5 +1,6 @@
 package io.github.ghiloufibg.ymir.tests;
 
+import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.devices.FileBlockStorage;
 import io.github.ghiloufibg.ymir.machine.BootImages;
 import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
@@ -18,16 +19,17 @@ final class Benchmark {
 
   private Benchmark() {}
 
-  /** Takes the number of runs. The first includes the start of the JVM. */
+  /** Takes the number of runs, and an engine. The first includes the start of the JVM. */
   public static void main(final String[] arguments) throws IOException {
     final int runs = Integer.parseInt(arguments[0]);
+    final Engine engine = Engine.valueOf(arguments[1]);
     final double[] bootSeconds = new double[runs];
     final double[] speeds = new double[runs];
     for (int i = 0; i < runs; i++) {
       final Path disk = Files.createTempFile("ymir", ".ext4");
       Files.copy(Fixtures.path("linux/rootfs.ext4"), disk, StandardCopyOption.REPLACE_EXISTING);
       try (FileBlockStorage storage = FileBlockStorage.open(disk);
-          GuestSession guest = boot(storage)) {
+          GuestSession guest = boot(storage, engine)) {
         final long start = System.nanoTime();
         guest.expect("# ");
         bootSeconds[i] = (System.nanoTime() - start) / 1e9;
@@ -45,9 +47,9 @@ final class Benchmark {
     System.out.printf("median: %.2f s, %.0f million%n", bootSeconds[runs / 2], speeds[runs / 2]);
   }
 
-  private static GuestSession boot(final FileBlockStorage storage) {
+  private static GuestSession boot(final FileBlockStorage storage, final Engine engine) {
     return new GuestSession(
-        MachineConfiguration.deterministic(),
+        MachineConfiguration.deterministic().withEngine(engine),
         Optional.of(storage),
         new BootImages(
             Fixtures.path("linux/fw_dynamic.bin"),

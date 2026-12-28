@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.ghiloufibg.ymir.core.YmirConfigurationException;
+import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.machine.ClockMode;
 import java.nio.file.Path;
 import java.util.List;
@@ -38,6 +39,13 @@ class OptionsTest {
     assertThat(options.disk()).contains(Path.of("d"));
     assertThat(options.images().commandLine()).contains("root=/dev/vda");
     assertThat(options.machine().ramSize()).isEqualTo(64L << 20);
+  }
+
+  @Test
+  void compiling_can_be_turned_off() {
+    assertThat(parse("--firmware fw --kernel Image").machine().engine()).isEqualTo(Engine.COMPILER);
+    assertThat(parse("--firmware fw --kernel Image --interpret").machine().engine())
+        .isEqualTo(Engine.INTERPRETER);
   }
 
   @Test

@@ -1,16 +1,16 @@
 package io.github.ghiloufibg.ymir.machine;
 
 import io.github.ghiloufibg.ymir.core.YmirConfigurationException;
+import io.github.ghiloufibg.ymir.cpu.Engine;
 
 /**
  * How to build a machine.
  *
  * @param ramSize in bytes
  * @param tlbEnabled off only to check that the TLB does not change behaviour
- * @param fast off only to check that the fast interpreter does what the reference one does
  */
 public record MachineConfiguration(
-    long ramSize, ClockMode clockMode, boolean tlbEnabled, boolean fast) {
+    long ramSize, ClockMode clockMode, boolean tlbEnabled, Engine engine) {
   public static final long DEFAULT_RAM_SIZE = 256L << 20;
 
   private static final long SMALLEST_RAM = 1L << 20;
@@ -24,22 +24,23 @@ public record MachineConfiguration(
   }
 
   public static MachineConfiguration deterministic() {
-    return new MachineConfiguration(DEFAULT_RAM_SIZE, ClockMode.DETERMINISTIC, true, true);
+    return new MachineConfiguration(
+        DEFAULT_RAM_SIZE, ClockMode.DETERMINISTIC, true, Engine.COMPILER);
   }
 
   public MachineConfiguration withRamSize(final long size) {
-    return new MachineConfiguration(size, clockMode, tlbEnabled, fast);
+    return new MachineConfiguration(size, clockMode, tlbEnabled, engine);
   }
 
   public MachineConfiguration withClockMode(final ClockMode mode) {
-    return new MachineConfiguration(ramSize, mode, tlbEnabled, fast);
+    return new MachineConfiguration(ramSize, mode, tlbEnabled, engine);
   }
 
   public MachineConfiguration withTlb(final boolean enabled) {
-    return new MachineConfiguration(ramSize, clockMode, enabled, fast);
+    return new MachineConfiguration(ramSize, clockMode, enabled, engine);
   }
 
-  public MachineConfiguration withFast(final boolean enabled) {
-    return new MachineConfiguration(ramSize, clockMode, tlbEnabled, enabled);
+  public MachineConfiguration withEngine(final Engine newEngine) {
+    return new MachineConfiguration(ramSize, clockMode, tlbEnabled, newEngine);
   }
 }

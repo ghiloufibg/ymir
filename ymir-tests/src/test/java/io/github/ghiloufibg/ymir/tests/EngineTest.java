@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.management.ThreadMXBean;
 import io.github.ghiloufibg.ymir.cpu.Csr;
+import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.cpu.Hart;
 import io.github.ghiloufibg.ymir.machine.BootImages;
 import io.github.ghiloufibg.ymir.machine.ElfFile;
@@ -17,43 +18,69 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
-/** The fast interpreter must leave the machine exactly as the reference interpreter does. */
-class FastInterpreterTest {
+/** Every engine must leave the machine exactly as the reference interpreter does. */
+class EngineTest {
   private static final MachineConfiguration SMALL =
       MachineConfiguration.deterministic().withRamSize(16L << 20);
 
   @TestFactory
   Stream<DynamicTest> officialTests() {
     return Fixtures.list("riscv-tests", "rv64").stream()
-        .map(
+        .flatMap(
             program ->
-                DynamicTest.dynamicTest(Fixtures.name(program), () -> compareProgram(program)));
+                Stream.of(Engine.INTERPRETER, Engine.EAGER_COMPILER)
+                    .map(
+                        engine ->
+                            DynamicTest.dynamicTest(
+                                engine + " " + Fixtures.name(program),
+                                () -> compareProgram(program, engine))));
   }
 
-  private static void compareProgram(final Path program) {
+  private static void compareProgram(final Path program, final Engine engine) {
     final ElfFile elf = ElfFile.read(program);
-    try (Machine fast = new Machine(SMALL, value -> {}, Optional.empty());
-        Machine reference = new Machine(SMALL.withFast(false), value -> {}, Optional.empty())) {
-      elf.loadInto(fast.ram());
+    try (Machine tested = new Machine(SMALL.withEngine(engine), value -> {}, Optional.empty());
+        Machine reference =
+            new Machine(SMALL.withEngine(Engine.REFERENCE), value -> {}, Optional.empty())) {
+      elf.loadInto(tested.ram());
       elf.loadInto(reference.ram());
-      // A prime number, so that the comparisons fall on all kinds of instructions.
+      // Of changing lengths, so that the comparisons fall on all kinds of instructions.
       for (int i = 0; i < 500; i++) {
-        fast.run(97);
-        reference.run(97);
-        compareHarts(fast.hart(), reference.hart());
+        tested.run(1 + i * 37 % 193);
+        reference.run(1 + i * 37 % 193);
+        compareHarts(tested.hart(), reference.hart());
       }
-      compareMemory(fast.ram(), reference.ram());
+      compareMemory(tested.ram(), reference.ram());
     }
   }
 
-  @Test
+  /** Random programs reach combinations that nobody thought of testing. */
+  @ParameterizedTest
+  @EnumSource(names = {"INTERPRETER", "EAGER_COMPILER"})
+  void randomPrograms(final Engine engine) {
+    for (int seed = 0; seed < 150; seed++) {
+      try (Machine tested = new Machine(SMALL.withEngine(engine), value -> {}, Optional.empty());
+          Machine reference =
+              new Machine(SMALL.withEngine(Engine.REFERENCE), value -> {}, Optional.empty())) {
+        RandomProgram.load(tested, seed);
+        RandomProgram.load(reference, seed);
+        for (int i = 0; i < 60; i++) {
+          tested.run(1 + i * 7 % 61);
+          reference.run(1 + i * 7 % 61);
+          assertThat(state(tested.hart())).as("seed %d", seed).isEqualTo(state(reference.hart()));
+        }
+        compareMemory(tested.ram(), reference.ram());
+      }
+    }
+  }
+
+  @ParameterizedTest
   @Tag("boot")
-  void booting_linux() {
+  @EnumSource(names = {"INTERPRETER", "COMPILER", "EAGER_COMPILER"})
+  void bootingLinux(final Engine engine) {
     final MachineConfiguration configuration = MachineConfiguration.deterministic();
     final BootImages images =
         new BootImages(
@@ -61,9 +88,11 @@ class FastInterpreterTest {
             Fixtures.path("linux/Image"),
             Optional.of(Fixtures.path("linux/initramfs.cpio")),
             "console=ttyS0");
-    try (GuestSession fast = new GuestSession(configuration, Optional.empty(), images);
+    try (GuestSession fast =
+            new GuestSession(configuration.withEngine(engine), Optional.empty(), images);
         GuestSession reference =
-            new GuestSession(configuration.withFast(false), Optional.empty(), images)) {
+            new GuestSession(
+                configuration.withEngine(Engine.REFERENCE), Optional.empty(), images)) {
       for (final GuestSession guest : new GuestSession[] {fast, reference}) {
         guest.type("ls -l /bin | md5sum\n");
       }
@@ -78,9 +107,9 @@ class FastInterpreterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void executingAllocatesNothing(final boolean fast) {
-    try (Machine machine = new Machine(SMALL.withFast(fast), value -> {}, Optional.empty())) {
+  @EnumSource
+  void executingAllocatesNothing(final Engine engine) {
+    try (Machine machine = new Machine(SMALL.withEngine(engine), value -> {}, Optional.empty())) {
       final int[] loop = {
         0x4000_0537, // lui a0, 0x40000
         0x0015_151B, // slliw a0, a0, 1
@@ -97,13 +126,42 @@ class FastInterpreterTest {
         machine.ram().write(0x8000_1000L + 4L * i, 4, loop[i]);
       }
       machine.hart().setPc(0x8000_1000L);
-      machine.run(5_000_000);
+      machine.run(25_000_000); // Until the JVM has optimised it.
       final long before = allocatedBytes();
 
       machine.run(5_000_000);
+      final long allocated = allocatedBytes() - before;
 
-      assertThat(machine.hart().register(11)).isEqualTo(1_000_000);
-      assertThat(allocatedBytes() - before).isLessThan(100_000);
+      assertThat(machine.hart().register(11)).isEqualTo(3_000_000);
+      assertThat(allocated).isLessThan(100_000);
+    }
+  }
+
+  /** The loop replaces its second instruction every time, before executing it. */
+  @ParameterizedTest
+  @EnumSource
+  void codeCanChangeItself(final Engine engine) {
+    final int addOne = 0x0015_0513; // addi a0, a0, 1
+    final int addTwo = 0x0025_0513; // addi a0, a0, 2
+    final int[] loop = {
+      0x00B4_A223, // sw a1, 4(s1)
+      addOne,
+      0x0005_8693, // mv a3, a1
+      0x0006_0593, // mv a1, a2
+      0x0006_8613, // mv a2, a3
+      0xFEDF_F06F // j . - 20
+    };
+    try (Machine machine = new Machine(SMALL.withEngine(engine), value -> {}, Optional.empty())) {
+      for (int i = 0; i < loop.length; i++) {
+        machine.ram().write(0x8000_0000L + 4L * i, 4, loop[i]);
+      }
+      machine.hart().setRegister(9, 0x8000_0000L);
+      machine.hart().setRegister(11, addTwo);
+      machine.hart().setRegister(12, addOne);
+
+      machine.run(6L * 1000);
+
+      assertThat(machine.hart().register(10)).isEqualTo(1500);
     }
   }
 

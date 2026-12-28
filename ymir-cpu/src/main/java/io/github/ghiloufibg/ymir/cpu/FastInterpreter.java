@@ -29,17 +29,26 @@ final class FastInterpreter {
   private final Tlb tlb;
   private final MemorySegment ram;
   private final DecodedPages decodedPages;
+  private final CompiledContext context;
 
-  FastInterpreter(final Hart hart, final long[] registers, final Ram ram) {
+  /** Null if disabled. */
+  private final Compiler compiler;
+
+  FastInterpreter(final Hart hart, final long[] registers, final Ram ram, final Compiler compiler) {
     this.hart = hart;
     this.control = hart.control();
     this.registers = registers;
     this.tlb = hart.translator().tlb();
     this.ram = ram.segment();
     this.decodedPages = ram.decodedPages();
+    this.context = new CompiledContext(tlb, ram);
+    this.compiler = compiler;
   }
 
   void run(final long cycleLimit) {
+    if (compiler != null) {
+      compiler.collect();
+    }
     while (!hart.needsAttention() && control.cycles() < cycleLimit) {
       if (control.interruptToTake() == Trap.NONE) {
         final long start = control.cycles();
@@ -76,6 +85,19 @@ final class FastInterpreter {
         break;
       }
       final long[] code = decodedPages.page(codeOffset);
+
+      if (compiler != null) {
+        final CompiledCode compiled =
+            compiler.enter(compiler.page(codeOffset, code), codeOffset, pc);
+        if (compiled != null) {
+          final long result = compiled.run(context, x, page, limit - executed, dataContext);
+          executed += result >>> 1;
+          pc = context.pc;
+          if ((result & 1) != 0) {
+            continue;
+          }
+        }
+      }
 
       while ((pc & PAGE) == page) {
         if (executed == limit) {
@@ -131,6 +153,9 @@ final class FastInterpreter {
             if (x[rs1(d)] == x[rs2(d)]) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -138,6 +163,9 @@ final class FastInterpreter {
             if (x[rs1(d)] != x[rs2(d)]) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -145,6 +173,9 @@ final class FastInterpreter {
             if (x[rs1(d)] < x[rs2(d)]) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -152,6 +183,9 @@ final class FastInterpreter {
             if (x[rs1(d)] >= x[rs2(d)]) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -159,6 +193,9 @@ final class FastInterpreter {
             if (Long.compareUnsigned(x[rs1(d)], x[rs2(d)]) < 0) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -166,6 +203,9 @@ final class FastInterpreter {
             if (Long.compareUnsigned(x[rs1(d)], x[rs2(d)]) >= 0) {
               pc += immediate(d);
               executed++;
+              if (compiler != null && immediate(d) < 0) {
+                continue nextPage;
+              }
               continue;
             }
           }
@@ -173,6 +213,9 @@ final class FastInterpreter {
             x[target(d)] = pc + length(d);
             pc += immediate(d);
             executed++;
+            if (compiler != null) {
+              continue nextPage;
+            }
             continue;
           }
           case Op.JALR -> {
@@ -180,6 +223,9 @@ final class FastInterpreter {
             x[target(d)] = pc + length(d);
             pc = destination;
             executed++;
+            if (compiler != null) {
+              continue nextPage;
+            }
             continue;
           }
           case Op.FENCE, Op.FENCE_I -> {
