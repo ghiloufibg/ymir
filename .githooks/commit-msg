@@ -1,0 +1,17 @@
+#!/bin/sh
+# Rejects commit messages that mention an AI assistant.
+# Drops what git itself discards: the "commit -v" diff and comment lines
+# (which include the current branch name).
+message=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+
+# A bare "cursor" is allowed: it is a legitimate word for the terminal console.
+forbidden='claude|anthropic|copilot|chatgpt|openai|codex|gemini|cursor (ai|agent)|cursoragent|(^|[^[:alnum:]_])(ai|gpt(-?[0-9][[:alnum:].]*)?|llm)([^[:alnum:]_]|$)'
+
+matches=$(printf '%s\n' "$message" | grep -iE "$forbidden")
+if [ -n "$matches" ]; then
+  {
+    echo 'commit-msg: commit messages must not mention an AI assistant. Offending lines:'
+    printf '%s\n' "$matches" | sed 's/^/  /'
+  } >&2
+  exit 1
+fi

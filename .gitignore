@@ -1,0 +1,7 @@
+target/
+claudedocs/
+.claude/settings.local.json
+.idea/
+*.iml
+.vscode/
+.DS_Store
