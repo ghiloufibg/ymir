@@ -28,8 +28,10 @@ public final class Tlb {
     state.values(levels);
   }
 
+  /** Mixes in higher bits, or two busy pages 1 MiB apart would keep replacing each other. */
   private static int slot(final int access, final int context, final long page) {
-    return ((access * Context.COUNT + context) << INDEX_BITS) | ((int) page & INDEX_MASK);
+    final int index = (int) (page ^ page >>> INDEX_BITS) & INDEX_MASK;
+    return ((access * Context.COUNT + context) << INDEX_BITS) | index;
   }
 
   /**
