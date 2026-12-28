@@ -26,5 +26,15 @@
       <artifactId>ymir-machine</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.github.ghiloufibg.ymir</groupId>
+      <artifactId>ymir-memory</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.ghiloufibg.ymir</groupId>
+      <artifactId>ymir-mmu</artifactId>
+      <version>${project.version}</version>
+    </dependency>
   </dependencies>
 </project>

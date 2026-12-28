@@ -1,0 +1,57 @@
+package io.github.ghiloufibg.ymir.console;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.ghiloufibg.ymir.core.YmirConfigurationException;
+import io.github.ghiloufibg.ymir.machine.ClockMode;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class OptionsTest {
+  private static Options parse(final String line) {
+    return Options.parse(List.of(line.split(" ")));
+  }
+
+  private static void assertRejected(final String line, final String message) {
+    assertThatThrownBy(() -> parse(line))
+        .isInstanceOf(YmirConfigurationException.class)
+        .hasMessageContaining(message);
+  }
+
+  @Test
+  void has_sensible_defaults() {
+    final Options options = parse("--firmware fw --kernel Image");
+
+    assertThat(options.images().kernel()).isEqualTo(Path.of("Image"));
+    assertThat(options.images().commandLine()).isEqualTo("console=ttyS0");
+    assertThat(options.machine().ramSize()).isEqualTo(256L << 20);
+    assertThat(options.machine().clockMode()).isEqualTo(ClockMode.REAL_TIME);
+    assertThat(options.debug()).isFalse();
+  }
+
+  @Test
+  void a_disk_becomes_the_root_file_system() {
+    final Options options = parse("--firmware fw --kernel Image --disk d --memory 64");
+
+    assertThat(options.disk()).contains(Path.of("d"));
+    assertThat(options.images().commandLine()).contains("root=/dev/vda");
+    assertThat(options.machine().ramSize()).isEqualTo(64L << 20);
+  }
+
+  @Test
+  void reports_mistakes() {
+    assertRejected("--kernel Image", "--firmware and --kernel are needed");
+    assertRejected("--kernel", "--kernel needs a value");
+    assertRejected("--colour", "Unknown option: --colour");
+    assertRejected("--memory lots", "Not a memory size");
+    assertRejected("--firmware a --kernel b --memory 0", "RAM must be between");
+  }
+
+  @Test
+  void mistakes_and_missing_files_have_exit_codes() {
+    assertThat(Main.run(List.of("--colour"))).isEqualTo(2);
+    assertThat(Main.run(List.of("--firmware", "missing", "--kernel", "missing"))).isEqualTo(1);
+  }
+}

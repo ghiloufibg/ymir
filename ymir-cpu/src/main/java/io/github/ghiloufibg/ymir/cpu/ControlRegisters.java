@@ -238,7 +238,7 @@ public final class ControlRegisters {
   }
 
   /** The TLB {@link Context} of instruction fetches. */
-  int fetchContext() {
+  public int fetchContext() {
     return context(privilege, false);
   }
 

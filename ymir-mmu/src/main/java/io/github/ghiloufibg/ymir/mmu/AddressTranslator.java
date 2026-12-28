@@ -91,6 +91,16 @@ public final class AddressTranslator {
     return physical;
   }
 
+  /** Translates a read for a debugger: no permission check beyond the page's, and no TLB change. */
+  public long peek(final int context, final long address) {
+    final boolean paged = context != Context.MACHINE && satp >>> 60 == SV39;
+    if (!paged) {
+      return bare(address);
+    }
+    return walker.walk(
+        satp & ROOT_PAGE_MASK, address, Access.READ, Context.SUPERVISOR_USER_ACCESS, true);
+  }
+
   private static long bare(final long address) {
     return Long.compareUnsigned(address, PHYSICAL_ADDRESS_LIMIT) < 0 ? address : ACCESS_FAULT;
   }

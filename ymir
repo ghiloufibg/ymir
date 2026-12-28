@@ -1,0 +1,12 @@
+#!/bin/sh
+# Boots the Linux image built by scripts/fixtures.sh. Extra options go to Ymir, see --help.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+jar=$(ls "$root"/ymir-console/target/ymir-console-*.jar 2>/dev/null | head -1)
+[ -n "$jar" ] || { echo "Run mvn package first." >&2; exit 1; }
+images=$root/fixtures/linux
+[ -f "$images/Image" ] || { echo "Run scripts/fixtures.sh first." >&2; exit 1; }
+disk=$images/disk.ext4 # A copy, so that the tests keep a clean image.
+[ -f "$disk" ] || cp "$images/rootfs.ext4" "$disk"
+exec java -jar "$jar" --firmware "$images/fw_dynamic.bin" --kernel "$images/Image" \
+  --disk "$disk" --symbols "$images/System.map" "$@"

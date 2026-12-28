@@ -22,7 +22,7 @@ import java.util.function.IntConsumer;
 
 /**
  * The whole machine and its run loop. Everything runs on the thread that calls {@link #run}, except
- * {@link #type}, which any thread may call.
+ * {@link #type} and {@link #interrupt}, which any thread may call.
  */
 public final class Machine implements AutoCloseable {
   /** Bounds how late console input is noticed, and the real-time timer is checked. */
@@ -37,6 +37,7 @@ public final class Machine implements AutoCloseable {
   private final boolean hasDisk;
   private final Finisher finisher = new Finisher();
   private volatile Thread runner;
+  private volatile boolean interrupted;
 
   /**
    * @param console receives the bytes the guest prints
@@ -110,11 +111,21 @@ public final class Machine implements AutoCloseable {
     LockSupport.unpark(runner);
   }
 
+  /** Makes {@link #run} return soon, even if the guest is asleep. Any thread may call this. */
+  public void interrupt() {
+    interrupted = true;
+    LockSupport.unpark(runner);
+  }
+
   /** Runs until the guest stops, or has executed this many more cycles. */
   public StopReason run(final long maxCycles) {
     runner = Thread.currentThread();
     final long limit = saturatedAdd(cycles(), maxCycles);
     while (finisher.request().isEmpty()) {
+      if (interrupted) {
+        interrupted = false;
+        return StopReason.INTERRUPTED;
+      }
       if (cycles() >= limit) {
         return StopReason.CYCLE_LIMIT;
       }

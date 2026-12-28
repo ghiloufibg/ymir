@@ -1,0 +1,107 @@
+package io.github.ghiloufibg.ymir.console;
+
+import io.github.ghiloufibg.ymir.core.YmirConfigurationException;
+import io.github.ghiloufibg.ymir.machine.BootImages;
+import io.github.ghiloufibg.ymir.machine.ClockMode;
+import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
+import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Optional;
+
+/** The command line. */
+record Options(
+    BootImages images,
+    MachineConfiguration machine,
+    Optional<Path> disk,
+    boolean debug,
+    Optional<Path> symbols,
+    Optional<Path> trace,
+    Optional<String> until,
+    boolean verbose) {
+  static final String USAGE =
+      """
+      Usage: java -jar ymir-console.jar --firmware FILE --kernel FILE [options]
+        --firmware FILE    OpenSBI fw_dynamic image
+        --kernel FILE      kernel image
+        --disk FILE        raw disk image, attached as /dev/vda
+        --initrd FILE      initial RAM disk
+        --append TEXT      kernel command line
+        --memory MIB       RAM size, 256 by default
+        --deterministic    let time follow executed instructions instead of the host's clock
+        --until TEXT       stop when the guest prints this, and report the speed
+        --debug            start in the debugger
+        --symbols FILE     System.map of the kernel, for the debugger
+        --trace FILE       write every instruction in the format of Spike
+        --verbose          log what the devices do
+      While the guest runs, Ctrl-A x quits and Ctrl-A Ctrl-A sends one Ctrl-A.
+      """;
+
+  private static final String ON_DISK = "console=ttyS0 root=/dev/vda rw init=/init";
+  private static final String IN_MEMORY = "console=ttyS0";
+
+  static Options parse(final List<String> arguments) {
+    Path firmware = null;
+    Path kernel = null;
+    Path disk = null;
+    Path initrd = null;
+    Path symbols = null;
+    Path trace = null;
+    String commandLine = null;
+    String until = null;
+    long memory = MachineConfiguration.DEFAULT_RAM_SIZE;
+    ClockMode clock = ClockMode.REAL_TIME;
+    boolean debug = false;
+    boolean verbose = false;
+
+    final Iterator<String> remaining = arguments.iterator();
+    while (remaining.hasNext()) {
+      final String option = remaining.next();
+      switch (option) {
+        case "--firmware" -> firmware = Path.of(value(option, remaining));
+        case "--kernel" -> kernel = Path.of(value(option, remaining));
+        case "--disk" -> disk = Path.of(value(option, remaining));
+        case "--initrd" -> initrd = Path.of(value(option, remaining));
+        case "--symbols" -> symbols = Path.of(value(option, remaining));
+        case "--trace" -> trace = Path.of(value(option, remaining));
+        case "--append" -> commandLine = value(option, remaining);
+        case "--until" -> until = value(option, remaining);
+        case "--memory" -> memory = megabytes(value(option, remaining));
+        case "--deterministic" -> clock = ClockMode.DETERMINISTIC;
+        case "--debug" -> debug = true;
+        case "--verbose" -> verbose = true;
+        default -> throw new YmirConfigurationException("Unknown option: " + option);
+      }
+    }
+    if (firmware == null || kernel == null) {
+      throw new YmirConfigurationException("--firmware and --kernel are needed");
+    }
+    if (commandLine == null) {
+      commandLine = disk == null ? IN_MEMORY : ON_DISK;
+    }
+    return new Options(
+        new BootImages(firmware, kernel, Optional.ofNullable(initrd), commandLine),
+        new MachineConfiguration(memory, clock, true),
+        Optional.ofNullable(disk),
+        debug,
+        Optional.ofNullable(symbols),
+        Optional.ofNullable(trace),
+        Optional.ofNullable(until),
+        verbose);
+  }
+
+  private static String value(final String option, final Iterator<String> remaining) {
+    if (!remaining.hasNext()) {
+      throw new YmirConfigurationException(option + " needs a value");
+    }
+    return remaining.next();
+  }
+
+  private static long megabytes(final String text) {
+    try {
+      return Math.multiplyExact(Long.parseLong(text), 1L << 20);
+    } catch (final NumberFormatException | ArithmeticException e) {
+      throw new YmirConfigurationException("Not a memory size in MiB: " + text, e);
+    }
+  }
+}
