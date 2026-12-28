@@ -1,0 +1,4 @@
+#!/bin/sh
+# Builds and tests before every commit.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+exec mvn -q verify

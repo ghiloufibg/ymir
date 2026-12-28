@@ -1,0 +1,13 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+mount -t devtmpfs dev /dev 2>/dev/null
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+hostname ymir
+cd /root
+echo "Welcome to Ymir"
+# A controlling terminal is needed for Ctrl-C.
+setsid cttyhack sh
+sync
+mount -o remount,ro / 2>/dev/null
+poweroff -f

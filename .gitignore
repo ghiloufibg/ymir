@@ -5,3 +5,4 @@ claudedocs/
 *.iml
 .vscode/
 .DS_Store
+fixtures/
