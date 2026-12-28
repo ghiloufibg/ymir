@@ -39,4 +39,5 @@ jobs:
           key: fixtures-${{ hashFiles('scripts/**') }}
       - if: steps.fixtures.outputs.cache-hit != 'true'
         run: scripts/fixtures.sh
+      - run: sudo apt-get update && sudo apt-get install -y device-tree-compiler
       - run: mvn -B verify -Pboot

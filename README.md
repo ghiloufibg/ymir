@@ -16,7 +16,7 @@ mvn verify -Pboot
 
 `./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--memory`, `--append` and `--trace`.
 
-`mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
+`mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. It needs `dtc` on the host, from the package `device-tree-compiler`. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
 
 ## Debugging the guest
 
