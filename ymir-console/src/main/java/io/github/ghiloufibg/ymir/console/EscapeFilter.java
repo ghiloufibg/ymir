@@ -1,10 +1,14 @@
 package io.github.ghiloufibg.ymir.console;
 
-/** Recognises the keys meant for Ymir itself: Ctrl-A, then x to quit or Ctrl-A to send it. */
+/**
+ * Recognises the keys meant for Ymir itself: Ctrl-A, then x to quit, s to save the machine, or
+ * Ctrl-A to send it.
+ */
 final class EscapeFilter {
   enum Action {
     SEND,
     IGNORE,
+    SAVE,
     QUIT
   }
 
@@ -21,6 +25,7 @@ final class EscapeFilter {
     return switch (key) {
       case ESCAPE -> Action.SEND;
       case 'x', 'X' -> Action.QUIT;
+      case 's', 'S' -> Action.SAVE;
       default -> Action.IGNORE;
     };
   }

@@ -11,13 +11,14 @@ A RISC-V (RV64IMAC) system emulator in Java 25 that boots Linux to a shell. The 
 
 ## Workflow
 
-- M0 to M9 and S1 are done. S2 comes next.
+- M0 to M9, S1 and S2 are done. S3 comes next.
 - Work on one milestone at a time, in order. A milestone is done only when every exit criterion in `README.md` passes.
 - Implement one section of the specification per session, then check the code against its text.
 - **Leave these for the author to write by hand**, unless explicitly asked: the test harness, the Spike trace comparison, and the Sv39 page table walk. Review and explain them, but do not write them.
 - When a boot or a test fails, compare traces with Spike before guessing.
 
 - `scripts/fixtures.sh` builds the test programs and images, `mvn verify` runs everything but the Linux boots, `mvn verify -Pboot` runs those too.
+- State that execution depends on goes through the `transfer` method of its class, for snapshots. Change `SnapshotWriter.VERSION` with it.
 - `FastInterpreter` and the code from `CodeGenerator` must behave exactly like the reference interpreter in `Hart`. Change `Hart` first; `EngineTest` compares them.
 
 ## Code

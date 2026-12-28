@@ -6,3 +6,4 @@ claudedocs/
 .vscode/
 .DS_Store
 fixtures/
+*.snapshot

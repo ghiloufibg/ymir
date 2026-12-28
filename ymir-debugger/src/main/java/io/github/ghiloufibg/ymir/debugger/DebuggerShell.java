@@ -1,14 +1,17 @@
 package io.github.ghiloufibg.ymir.debugger;
 
+import io.github.ghiloufibg.ymir.core.YmirImageException;
 import io.github.ghiloufibg.ymir.cpu.Decoder;
 import io.github.ghiloufibg.ymir.cpu.Hart;
 import io.github.ghiloufibg.ymir.machine.Machine;
+import io.github.ghiloufibg.ymir.machine.SnapshotWriter;
 import io.github.ghiloufibg.ymir.machine.StopReason;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
@@ -30,6 +33,7 @@ public final class DebuggerShell {
       physical ADDRESS [N]  show N bytes of physical memory
       list [ADDRESS] [N]    disassemble N instructions
       type TEXT             type a line on the guest's console
+      save FILE             save the machine, to go on later with --restore
       quit                  leave Ymir
       Commands can be shortened to their first letters. Numbers are decimal, or 0x hexadecimal.
       """;
@@ -129,10 +133,24 @@ public final class DebuggerShell {
       for (final byte value : (arguments + "\n").getBytes(StandardCharsets.UTF_8)) {
         machine.type(value);
       }
+    } else if ("save".startsWith(command)) {
+      save(arguments);
     } else if ("help".startsWith(command)) {
       output.print(HELP);
     } else {
       throw new CommandException("Unknown command: " + command + ". Try help.");
+    }
+  }
+
+  private void save(final String file) {
+    if (file.isEmpty()) {
+      throw new CommandException("A file name is needed");
+    }
+    try {
+      SnapshotWriter.save(machine, Path.of(file));
+      output.println("Saved to " + file);
+    } catch (final YmirImageException e) {
+      throw new CommandException(e.getMessage());
     }
   }
 

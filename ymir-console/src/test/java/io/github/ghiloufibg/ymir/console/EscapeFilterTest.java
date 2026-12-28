@@ -24,6 +24,14 @@ class EscapeFilterTest {
   }
 
   @Test
+  void ctrl_a_s_saves() {
+    filter.accept(CTRL_A);
+
+    assertThat(filter.accept((byte) 's')).isEqualTo(Action.SAVE);
+    assertThat(filter.accept((byte) 's')).isEqualTo(Action.SEND);
+  }
+
+  @Test
   void ctrl_a_twice_sends_one() {
     filter.accept(CTRL_A);
 

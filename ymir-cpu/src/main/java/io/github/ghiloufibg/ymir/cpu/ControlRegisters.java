@@ -1,5 +1,6 @@
 package io.github.ghiloufibg.ymir.cpu;
 
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import io.github.ghiloufibg.ymir.mmu.AddressTranslator;
 import io.github.ghiloufibg.ymir.mmu.Context;
 import io.github.ghiloufibg.ymir.mmu.PhysicalMemoryProtection;
@@ -102,6 +103,35 @@ public final class ControlRegisters {
   ControlRegisters(final AddressTranslator translator, final LongSupplier time) {
     this.translator = translator;
     this.time = time;
+  }
+
+  void transfer(final StateTransfer state) {
+    privilege = state.value(privilege);
+    mstatus = state.value(mstatus);
+    medeleg = state.value(medeleg);
+    mideleg = state.value(mideleg);
+    mie = state.value(mie);
+    writtenPending = state.value(writtenPending);
+    wiredPending = state.value(wiredPending);
+    mtvec = state.value(mtvec);
+    mcounteren = state.value(mcounteren);
+    mscratch = state.value(mscratch);
+    mepc = state.value(mepc);
+    mcause = state.value(mcause);
+    mtval = state.value(mtval);
+    menvcfg = state.value(menvcfg);
+    mcountinhibit = state.value(mcountinhibit);
+    stvec = state.value(stvec);
+    scounteren = state.value(scounteren);
+    sscratch = state.value(sscratch);
+    sepc = state.value(sepc);
+    scause = state.value(scause);
+    stval = state.value(stval);
+    senvcfg = state.value(senvcfg);
+    cycles = state.value(cycles);
+    cycleOffset = state.value(cycleOffset);
+    retired = state.value(retired);
+    retiredOffset = state.value(retiredOffset);
   }
 
   private static long extension(final char letter) {

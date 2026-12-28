@@ -9,6 +9,7 @@ final class Keyboard {
   private final InputStream input;
   private volatile Machine machine;
   private volatile boolean quitRequested;
+  private volatile boolean saveRequested;
 
   private Keyboard(final InputStream input) {
     this.input = input;
@@ -29,6 +30,13 @@ final class Keyboard {
     return quitRequested;
   }
 
+  /** Returns whether the user asked to save the machine since the last call. */
+  boolean takeSaveRequest() {
+    final boolean requested = saveRequested;
+    saveRequested = false;
+    return requested;
+  }
+
   private void forward() {
     final EscapeFilter filter = new EscapeFilter();
     final byte[] buffer = new byte[256];
@@ -39,6 +47,10 @@ final class Keyboard {
           switch (filter.accept(buffer[i])) {
             case SEND -> send(buffer[i]);
             case QUIT -> quit();
+            case SAVE -> {
+              saveRequested = true;
+              interruptMachine();
+            }
             case IGNORE -> {
               // A part of an escape sequence.
             }
@@ -53,6 +65,10 @@ final class Keyboard {
 
   private void quit() {
     quitRequested = true;
+    interruptMachine();
+  }
+
+  private void interruptMachine() {
     final Machine current = machine;
     if (current != null) {
       current.interrupt();

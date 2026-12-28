@@ -25,8 +25,8 @@ class OptionsTest {
   void has_sensible_defaults() {
     final Options options = parse("--firmware fw --kernel Image");
 
-    assertThat(options.images().kernel()).isEqualTo(Path.of("Image"));
-    assertThat(options.images().commandLine()).isEqualTo("console=ttyS0");
+    assertThat(options.images().orElseThrow().kernel()).isEqualTo(Path.of("Image"));
+    assertThat(options.images().orElseThrow().commandLine()).isEqualTo("console=ttyS0");
     assertThat(options.machine().ramSize()).isEqualTo(256L << 20);
     assertThat(options.machine().clockMode()).isEqualTo(ClockMode.REAL_TIME);
     assertThat(options.debug()).isFalse();
@@ -37,7 +37,7 @@ class OptionsTest {
     final Options options = parse("--firmware fw --kernel Image --disk d --memory 64");
 
     assertThat(options.disk()).contains(Path.of("d"));
-    assertThat(options.images().commandLine()).contains("root=/dev/vda");
+    assertThat(options.images().orElseThrow().commandLine()).contains("root=/dev/vda");
     assertThat(options.machine().ramSize()).isEqualTo(64L << 20);
   }
 
@@ -46,6 +46,24 @@ class OptionsTest {
     assertThat(parse("--firmware fw --kernel Image").machine().engine()).isEqualTo(Engine.COMPILER);
     assertThat(parse("--firmware fw --kernel Image --interpret").machine().engine())
         .isEqualTo(Engine.INTERPRETER);
+  }
+
+  @Test
+  void a_snapshot_needs_no_images() {
+    final Options options = parse("--restore old --snapshot new --disk d");
+
+    assertThat(options.restore()).contains(Path.of("old"));
+    assertThat(options.snapshot()).isEqualTo(Path.of("new"));
+    assertThat(options.images()).isEmpty();
+    assertThat(parse("--restore old --firmware fw --kernel Image").images()).isPresent();
+  }
+
+  @Test
+  void a_snapshot_decides_what_the_machine_is() {
+    assertRejected("--restore s --memory 64", "come from the snapshot");
+    assertRejected("--restore s --deterministic", "come from the snapshot");
+    assertRejected("--restore s --kernel Image", "--firmware and --kernel are needed");
+    assertThat(Main.run(List.of("--restore", "missing"))).isEqualTo(1);
   }
 
   @Test

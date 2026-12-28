@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.machine;
 
 import io.github.ghiloufibg.ymir.core.MemoryMap;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongSupplier;
 
@@ -15,6 +16,9 @@ interface Clock {
 
   /** Lets time pass while the hart waits for an interrupt. */
   void idle(long ticks);
+
+  /** Saves the time, or continues from the saved time. */
+  void transfer(StateTransfer state);
 
   static Clock of(final ClockMode mode, final LongSupplier cycles) {
     return switch (mode) {
@@ -32,6 +36,11 @@ interface Clock {
 
     Deterministic(final LongSupplier cycles) {
       this.cycles = cycles;
+    }
+
+    @Override
+    public void transfer(final StateTransfer state) {
+      skippedCycles = state.value(skippedCycles);
     }
 
     @Override
@@ -57,7 +66,13 @@ interface Clock {
   final class RealTime implements Clock {
     private static final long LONGEST_SLEEP_NANOS = 1_000_000_000L;
 
-    private final long start = System.nanoTime();
+    private long start = System.nanoTime();
+
+    @Override
+    public void transfer(final StateTransfer state) {
+      final long time = state.value(time());
+      start = System.nanoTime() - time * NANOS_PER_TICK;
+    }
 
     @Override
     public long time() {

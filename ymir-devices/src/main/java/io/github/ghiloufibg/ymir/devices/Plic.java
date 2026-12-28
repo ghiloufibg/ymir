@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.devices;
 
 import io.github.ghiloufibg.ymir.core.Device;
 import io.github.ghiloufibg.ymir.core.InterruptLine;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.List;
 
 /**
@@ -34,6 +35,15 @@ public final class Plic implements Device {
     this.outputs = List.copyOf(outputs);
     this.enabled = new int[outputs.size()];
     this.thresholds = new int[outputs.size()];
+  }
+
+  /** Saves or restores the registers and the state of the wires. */
+  public void transfer(final StateTransfer state) {
+    state.values(priorities);
+    state.values(enabled);
+    state.values(thresholds);
+    asserted = state.value(asserted);
+    claimed = state.value(claimed);
   }
 
   /** The wire a device drives. */

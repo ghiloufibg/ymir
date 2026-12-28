@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uses Ymir through a real terminal: raw mode, Ctrl-C, vi, quitting, and restoring the terminal."""
+"""Uses Ymir through a real terminal: raw mode, Ctrl-C, vi, quitting, saving, and restoring the terminal."""
 import os
 import pty
 import re
@@ -7,6 +7,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 
@@ -95,6 +96,37 @@ session = Session()
 session.expect("# ")
 session.type("exit\r")
 session.check_terminal_restored("the guest powers off")
+
+with tempfile.TemporaryDirectory() as directory:
+    saved, disk = os.path.join(directory, "saved"), os.path.join(directory, "disk")
+    session = Session("--snapshot", saved)
+    session.expect("# ")
+    session.command("cd /tmp; secret=mellon; echo before > /root/note")
+    session.type("\x01s")
+    session.expect("[ymir: saved to")
+    session.type("\r")
+    session.expect("# ")
+    session.command("echo after > /root/note; sync")
+    session.type("\x01x")
+    session.check_terminal_restored("saving a snapshot")
+
+    session = Session("--restore", saved)
+    session.expect("has changed since the snapshot")
+    session.check_terminal_restored("refusing a changed disk")
+
+    session = Session("--restore", saved, "--disk", disk)
+    session.expect("[ymir: restored from")
+    session.type("\r")
+    session.expect("# ")
+    answer = session.command("echo $secret $PWD $(cat /root/note)")
+    check("mellon /tmp before" in answer, "a restored guest goes on where it was saved")
+    start = time.time()
+    session.command("sleep 2")
+    check(1.8 < time.time() - start < 3, "its clock goes on too")
+    session.type("reboot -f\r")
+    session.expect("Linux version")
+    session.type("\x01x")
+    session.check_terminal_restored("rebooting a restored guest")
 
 for sent in (signal.SIGTERM, signal.SIGHUP):
     session = Session()

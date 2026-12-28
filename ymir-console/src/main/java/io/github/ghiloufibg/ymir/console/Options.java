@@ -10,11 +10,19 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 
-/** The command line. */
+/**
+ * The command line.
+ *
+ * @param images what to boot, which is optional only when restoring a snapshot
+ * @param machine ignored when restoring, except for the engine
+ * @param snapshot where to save the machine
+ */
 record Options(
-    BootImages images,
+    Optional<BootImages> images,
     MachineConfiguration machine,
     Optional<Path> disk,
+    Optional<Path> restore,
+    Path snapshot,
     boolean debug,
     Optional<Path> symbols,
     Optional<Path> trace,
@@ -23,6 +31,7 @@ record Options(
   static final String USAGE =
       """
       Usage: java -jar ymir-console.jar --firmware FILE --kernel FILE [options]
+             java -jar ymir-console.jar --restore FILE [options]
         --firmware FILE    OpenSBI fw_dynamic image
         --kernel FILE      kernel image
         --disk FILE        raw disk image, attached as /dev/vda
@@ -30,13 +39,17 @@ record Options(
         --append TEXT      kernel command line
         --memory MIB       RAM size, 256 by default
         --deterministic    let time follow executed instructions instead of the host's clock
+        --restore FILE     go on from a snapshot. If it has a disk, --disk names the image: a file
+                           that does not exist is created, one that exists must be unchanged
+        --snapshot FILE    where Ctrl-A s saves the machine, ymir.snapshot by default
         --interpret        never compile guest code to Java bytecode
         --until TEXT       stop when the guest prints this, and report the speed
         --debug            start in the debugger
         --symbols FILE     System.map of the kernel, for the debugger
         --trace FILE       write every instruction in the format of Spike
         --verbose          log what the devices do
-      While the guest runs, Ctrl-A x quits and Ctrl-A Ctrl-A sends one Ctrl-A.
+      While the guest runs, Ctrl-A x quits, Ctrl-A s saves a snapshot, and Ctrl-A Ctrl-A
+      sends one Ctrl-A.
       """;
 
   private static final String ON_DISK = "console=ttyS0 root=/dev/vda rw init=/init";
@@ -51,8 +64,10 @@ record Options(
     Path trace = null;
     String commandLine = null;
     String until = null;
-    long memory = MachineConfiguration.DEFAULT_RAM_SIZE;
-    ClockMode clock = ClockMode.REAL_TIME;
+    Path restore = null;
+    Path snapshot = Path.of("ymir.snapshot");
+    Long memory = null;
+    boolean deterministic = false;
     Engine engine = Engine.COMPILER;
     boolean debug = false;
     boolean verbose = false;
@@ -70,23 +85,39 @@ record Options(
         case "--append" -> commandLine = value(option, remaining);
         case "--until" -> until = value(option, remaining);
         case "--memory" -> memory = megabytes(value(option, remaining));
-        case "--deterministic" -> clock = ClockMode.DETERMINISTIC;
+        case "--deterministic" -> deterministic = true;
+        case "--restore" -> restore = Path.of(value(option, remaining));
+        case "--snapshot" -> snapshot = Path.of(value(option, remaining));
         case "--interpret" -> engine = Engine.INTERPRETER;
         case "--debug" -> debug = true;
         case "--verbose" -> verbose = true;
         default -> throw new YmirConfigurationException("Unknown option: " + option);
       }
     }
-    if (firmware == null || kernel == null) {
+    if (restore != null && (memory != null || deterministic)) {
+      throw new YmirConfigurationException(
+          "--memory and --deterministic come from the snapshot when restoring");
+    }
+    final boolean bootable = firmware != null && kernel != null;
+    if (!bootable && (restore == null || firmware != null || kernel != null)) {
       throw new YmirConfigurationException("--firmware and --kernel are needed");
     }
     if (commandLine == null) {
       commandLine = disk == null ? IN_MEMORY : ON_DISK;
     }
     return new Options(
-        new BootImages(firmware, kernel, Optional.ofNullable(initrd), commandLine),
-        new MachineConfiguration(memory, clock, true, engine),
+        bootable
+            ? Optional.of(
+                new BootImages(firmware, kernel, Optional.ofNullable(initrd), commandLine))
+            : Optional.empty(),
+        new MachineConfiguration(
+            memory == null ? MachineConfiguration.DEFAULT_RAM_SIZE : memory,
+            deterministic ? ClockMode.DETERMINISTIC : ClockMode.REAL_TIME,
+            true,
+            engine),
         Optional.ofNullable(disk),
+        Optional.ofNullable(restore),
+        snapshot,
         debug,
         Optional.ofNullable(symbols),
         Optional.ofNullable(trace),

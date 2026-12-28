@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.cpu;
 
 import io.github.ghiloufibg.ymir.core.Bus;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import io.github.ghiloufibg.ymir.memory.Ram;
 import io.github.ghiloufibg.ymir.mmu.Access;
 import io.github.ghiloufibg.ymir.mmu.AddressTranslator;
@@ -58,6 +59,19 @@ public final class Hart {
       case EAGER_COMPILER -> Compiler.eager(ram);
       default -> null;
     };
+  }
+
+  /**
+   * Saves or restores everything that execution depends on, between two steps. Decoded and compiled
+   * code is not part of it, because it follows from the content of RAM.
+   */
+  public void transfer(final StateTransfer state) {
+    state.values(registers);
+    pc = state.value(pc);
+    reservation = state.value(reservation);
+    waiting = state.value(waiting);
+    control.transfer(state);
+    translator.transfer(state);
   }
 
   public ControlRegisters control() {

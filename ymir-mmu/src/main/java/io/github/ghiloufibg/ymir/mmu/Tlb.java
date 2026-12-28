@@ -1,5 +1,6 @@
 package io.github.ghiloufibg.ymir.mmu;
 
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.Arrays;
 
 /**
@@ -19,6 +20,12 @@ public final class Tlb {
 
   public Tlb() {
     flush();
+  }
+
+  void transfer(final StateTransfer state) {
+    state.values(tags);
+    state.values(offsetDeltas);
+    state.values(levels);
   }
 
   private static int slot(final int access, final int context, final long page) {

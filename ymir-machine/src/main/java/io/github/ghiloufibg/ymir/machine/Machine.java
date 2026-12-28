@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.machine;
 
 import io.github.ghiloufibg.ymir.core.InterruptLine;
 import io.github.ghiloufibg.ymir.core.MemoryMap;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import io.github.ghiloufibg.ymir.cpu.Hart;
 import io.github.ghiloufibg.ymir.cpu.Trap;
 import io.github.ghiloufibg.ymir.devices.BlockStorage;
@@ -34,7 +35,10 @@ public final class Machine implements AutoCloseable {
   private final Clock clock;
   private final Clint clint;
   private final Uart uart;
-  private final boolean hasDisk;
+  private final Plic plic;
+  private final ClockMode clockMode;
+  private final Optional<BlockStorage> disk;
+  private final Optional<VirtioBlock> diskDevice;
   private final Finisher finisher = new Finisher();
   private volatile Thread runner;
   private volatile boolean interrupted;
@@ -47,11 +51,12 @@ public final class Machine implements AutoCloseable {
       final MachineConfiguration configuration,
       final IntConsumer console,
       final Optional<BlockStorage> disk) {
+    this.disk = disk;
+    clockMode = configuration.clockMode();
     ram = new Ram(MemoryMap.RAM_BASE, configuration.ramSize());
     clock = Clock.of(configuration.clockMode(), this::cycles);
     clint = new Clint(clock::time, hartLine(Trap.MACHINE_SOFTWARE), hartLine(Trap.MACHINE_TIMER));
-    final Plic plic =
-        new Plic(List.of(hartLine(Trap.MACHINE_EXTERNAL), hartLine(Trap.SUPERVISOR_EXTERNAL)));
+    plic = new Plic(List.of(hartLine(Trap.MACHINE_EXTERNAL), hartLine(Trap.SUPERVISOR_EXTERNAL)));
     uart = new Uart(console, plic.source(MemoryMap.UART_IRQ));
 
     final List<Mapping> mappings = new ArrayList<>();
@@ -60,8 +65,9 @@ public final class Machine implements AutoCloseable {
     mappings.add(new Mapping("clint", MemoryMap.CLINT_BASE, MemoryMap.CLINT_SIZE, clint));
     mappings.add(new Mapping("plic", MemoryMap.PLIC_BASE, MemoryMap.PLIC_SIZE, plic));
     mappings.add(new Mapping("uart", MemoryMap.UART_BASE, MemoryMap.UART_SIZE, uart));
-    hasDisk = disk.isPresent();
-    disk.map(storage -> new VirtioBlock(storage, ram, plic.source(MemoryMap.VIRTIO_IRQ)))
+    diskDevice =
+        disk.map(storage -> new VirtioBlock(storage, ram, plic.source(MemoryMap.VIRTIO_IRQ)));
+    diskDevice
         .map(device -> new Mapping("virtio", MemoryMap.VIRTIO_BASE, MemoryMap.VIRTIO_SIZE, device))
         .ifPresent(mappings::add);
     bus = new SystemBus(ram, mappings);
@@ -99,7 +105,29 @@ public final class Machine implements AutoCloseable {
   }
 
   boolean hasDisk() {
-    return hasDisk;
+    return disk.isPresent();
+  }
+
+  Optional<BlockStorage> disk() {
+    return disk;
+  }
+
+  ClockMode clockMode() {
+    return clockMode;
+  }
+
+  boolean isStopped() {
+    return finisher.request().isPresent();
+  }
+
+  /** Saves or restores everything except the content of RAM and of the disk. */
+  void transfer(final StateTransfer state) {
+    hart.transfer(state);
+    clock.transfer(state);
+    clint.transfer(state);
+    plic.transfer(state);
+    uart.transfer(state);
+    diskDevice.ifPresent(device -> device.transfer(state));
   }
 
   /** The failure code, once {@link #run} has returned {@link StopReason#FAILURE}. */

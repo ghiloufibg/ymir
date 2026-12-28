@@ -1,5 +1,7 @@
 package io.github.ghiloufibg.ymir.mmu;
 
+import io.github.ghiloufibg.ymir.core.StateTransfer;
+
 /** PMP with 16 entries and 4-byte granularity (privileged specification, section 3.7). */
 public final class PhysicalMemoryProtection {
   public static final int ENTRIES = 16;
@@ -16,6 +18,11 @@ public final class PhysicalMemoryProtection {
 
   private final int[] configurations = new int[ENTRIES];
   private final long[] addresses = new long[ENTRIES];
+
+  void transfer(final StateTransfer state) {
+    state.values(configurations);
+    state.values(addresses);
+  }
 
   public int configuration(final int entry) {
     return configurations[entry];

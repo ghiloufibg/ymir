@@ -2,7 +2,7 @@
 
 A RISC-V system emulator written from scratch in Java: a 64-bit CPU with privilege levels, virtual memory, interrupts and devices, complete enough to boot the real Linux kernel to a shell prompt, inside a Java program.
 
-**Status**: milestones M0 to M9 and the JIT compiler (S1) are implemented. S2 to S5 are not started.
+**Status**: milestones M0 to M9, the JIT compiler (S1) and snapshots (S2) are implemented. S3 to S5 are not started.
 
 ## Quick start
 
@@ -17,6 +17,20 @@ mvn verify -Pboot
 `./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--memory`, `--append` and `--trace`.
 
 `mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. It needs `dtc` on the host, from the package `device-tree-compiler`. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
+
+## Saving and restoring
+
+Ctrl-A s saves the whole machine to `ymir.snapshot`, or to the file given with `--snapshot`, and the guest goes on. The debugger's `save FILE` does the same.
+
+```sh
+./ymir --restore ymir.snapshot --disk restored.ext4
+```
+
+The restored guest continues with the next instruction. The snapshot includes the disk: `--disk` names a file to create from it, or an image that has not changed since. Ymir refuses an image that has changed, since a running guest with another disk than it remembers would destroy its file system. Memory size and clock mode come from the snapshot, but any engine can continue it. With `--debug`, the debugger starts at the saved moment.
+
+A snapshot holds everything in the guest's memory, passwords included, so Ymir makes the file readable only by its owner. Other versions of Ymir may refuse it.
+
+`SnapshotTest` finds every mutable field of the machine by reflection and checks that it is restored, so a new field cannot be forgotten. `SnapshotBootTest` saves Linux at four points between the firmware and the shell, and compares the trace, output, memory and disk of the restored machine with the original.
 
 ## Debugging the guest
 
@@ -215,7 +229,7 @@ Independent of each other, in suggested order:
 | | Goal | Proof that it works |
 |---|---|---|
 | S1 | JIT with the Class-File API (**done**) | Same traces as the interpreter, with a measured speed-up |
-| S2 | Save and restore | A restored machine continues with an identical trace |
+| S2 | Save and restore (**done**) | A restored machine continues with an identical trace |
 | S3 | F and D extensions | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
 | S4 | virtio-net with user-mode networking | The guest downloads a file |
 | S5 | Several harts | Multi-core Linux boots and lists every hart |
@@ -232,6 +246,8 @@ Independent of each other, in suggested order:
 | Two interpreters: a plain reference one and a fast one | The fast one handles only common instructions and hands the rest over. Tests compare the state of both, during a whole Linux boot too. Tracing uses the reference one |
 | Compiled code calls a method for every memory access instead of inlining it | Inlined memory segment accesses make loops faster, but take HotSpot so long to compile that Linux ran slower overall |
 | Any write to a page of RAM drops its decoded instructions | Cached instructions can never be stale, so `fence.i` has nothing to do |
+| Saving and restoring are the same code (`StateTransfer`) | The two cannot disagree about the order or the set of fields |
+| Snapshots include the TLB | A guest that forgets an `sfence.vma` can see stale entries, so dropping them could change the trace |
 | Linux boots are compared between two runs of Ymir, not with Spike | The two machines have different devices and timers, so their traces legitimately diverge |
 | The boot test is not part of the default `mvn verify` | The `pre-commit` hook runs `mvn verify`, which must stay fast. CI always runs the boot test |
 | Missing test binaries fail the build, naming the script to run | Skipped tests would look like passing ones |

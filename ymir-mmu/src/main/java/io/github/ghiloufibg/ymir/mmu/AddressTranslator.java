@@ -1,5 +1,6 @@
 package io.github.ghiloufibg.ymir.mmu;
 
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import io.github.ghiloufibg.ymir.memory.Ram;
 
 /** Virtual to physical translation: TLB, page table walk and physical memory protection. */
@@ -23,6 +24,20 @@ public final class AddressTranslator {
     this.ram = ram;
     this.walker = new PageTableWalker(ram, protection);
     this.tlbEnabled = tlbEnabled;
+  }
+
+  /**
+   * Saves or restores the state, with the content of the TLB, because a guest that forgets an
+   * SFENCE.VMA can tell the difference.
+   */
+  public void transfer(final StateTransfer state) {
+    satp = state.value(satp);
+    executableReadable = state.value(executableReadable);
+    protection.transfer(state);
+    tlb.transfer(state);
+    if (!tlbEnabled) {
+      tlb.flush();
+    }
   }
 
   public Tlb tlb() {

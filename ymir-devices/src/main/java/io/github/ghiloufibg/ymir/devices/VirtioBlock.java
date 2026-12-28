@@ -3,6 +3,7 @@ package io.github.ghiloufibg.ymir.devices;
 import io.github.ghiloufibg.ymir.core.Device;
 import io.github.ghiloufibg.ymir.core.InterruptLine;
 import io.github.ghiloufibg.ymir.core.PhysicalMemory;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import io.github.ghiloufibg.ymir.core.YmirDeviceException;
 import io.github.ghiloufibg.ymir.core.YmirLog;
 import java.nio.ByteBuffer;
@@ -63,6 +64,17 @@ public final class VirtioBlock implements Device {
     this.memory = memory;
     this.interrupt = interrupt;
     this.queue = new VirtQueue(memory);
+  }
+
+  /** Saves or restores the registers. The content of the disk is separate. */
+  public void transfer(final StateTransfer state) {
+    deviceFeatureWord = state.value(deviceFeatureWord);
+    driverFeatureWord = state.value(driverFeatureWord);
+    driverFeatures = state.value(driverFeatures);
+    queueSelector = state.value(queueSelector);
+    status = state.value(status);
+    interruptStatus = state.value(interruptStatus);
+    queue.transfer(state);
   }
 
   @Override

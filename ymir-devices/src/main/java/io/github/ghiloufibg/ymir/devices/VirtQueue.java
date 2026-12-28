@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.devices;
 
 import io.github.ghiloufibg.ymir.core.PhysicalMemory;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -39,6 +40,16 @@ final class VirtQueue {
 
   VirtQueue(final PhysicalMemory memory) {
     this.memory = memory;
+  }
+
+  void transfer(final StateTransfer state) {
+    size = state.value(size);
+    ready = state.value(ready);
+    descriptors = state.value(descriptors);
+    available = state.value(available);
+    used = state.value(used);
+    nextAvailable = state.value(nextAvailable);
+    nextUsed = state.value(nextUsed);
   }
 
   boolean isReady() {

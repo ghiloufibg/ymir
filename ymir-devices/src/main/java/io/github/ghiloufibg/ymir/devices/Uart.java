@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.devices;
 
 import io.github.ghiloufibg.ymir.core.Device;
 import io.github.ghiloufibg.ymir.core.InterruptLine;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -52,6 +53,19 @@ public final class Uart implements Device {
   public Uart(final IntConsumer output, final InterruptLine interrupt) {
     this.output = output;
     this.interrupt = interrupt;
+  }
+
+  /** Saves or restores the registers, and the input that the guest has not read yet. */
+  public void transfer(final StateTransfer state) {
+    state.values(incoming);
+    state.values(receiveFifo);
+    interruptEnable = state.value(interruptEnable);
+    lineControl = state.value(lineControl);
+    modemControl = state.value(modemControl);
+    scratch = state.value(scratch);
+    divisor = state.value(divisor);
+    fifoEnabled = state.value(fifoEnabled);
+    transmitInterruptPending = state.value(transmitInterruptPending);
   }
 
   /** Queues a byte typed on the console. Safe to call from any thread. */

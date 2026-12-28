@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.devices;
 
 import io.github.ghiloufibg.ymir.core.Device;
 import io.github.ghiloufibg.ymir.core.InterruptLine;
+import io.github.ghiloufibg.ymir.core.StateTransfer;
 import java.util.function.LongSupplier;
 
 /** The core-local interruptor: software interrupt, timer and time comparison of one hart. */
@@ -21,6 +22,13 @@ public final class Clint implements Device {
     this.clock = clock;
     this.software = software;
     this.timer = timer;
+  }
+
+  /** Saves or restores the registers. The hart keeps the state of the wires. */
+  public void transfer(final StateTransfer state) {
+    softwarePending = state.value(softwarePending);
+    timeCompare = state.value(timeCompare);
+    timeOffset = state.value(timeOffset);
   }
 
   public long time() {

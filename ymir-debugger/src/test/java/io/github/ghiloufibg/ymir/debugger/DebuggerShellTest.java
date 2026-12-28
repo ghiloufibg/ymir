@@ -2,17 +2,21 @@ package io.github.ghiloufibg.ymir.debugger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.machine.Machine;
 import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
+import io.github.ghiloufibg.ymir.machine.SnapshotReader;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.io.StringReader;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class DebuggerShellTest {
   private static final long BASE = 0x8000_0000L;
@@ -53,6 +57,20 @@ class DebuggerShellTest {
 
     assertThat(machine.hart().pc()).isEqualTo(BASE + 4);
     assertThat(machine.hart().register(10)).isEqualTo(3);
+  }
+
+  @Test
+  void saves_the_machine(@TempDir final Path directory) {
+    final Path snapshot = directory.resolve("snapshot");
+
+    assertThat(run("step 2", "save " + snapshot)).contains("Saved to " + snapshot);
+    try (SnapshotReader reader = SnapshotReader.open(snapshot);
+        Machine restored = reader.restore(Engine.COMPILER, value -> {}, Optional.empty())) {
+      assertThat(restored.hart().register(10)).isEqualTo(2);
+    }
+    assertThat(run("save", "save " + directory.resolve("none/snapshot")))
+        .contains("A file name is needed")
+        .contains("Cannot save the machine to");
   }
 
   @Test
