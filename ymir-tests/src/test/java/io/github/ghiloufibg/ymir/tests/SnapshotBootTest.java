@@ -110,7 +110,7 @@ class SnapshotBootTest {
   }
 
   @ParameterizedTest
-  @EnumSource(names = {"INTERPRETER", "COMPILER"})
+  @EnumSource(names = {"INTERPRETER", "COMPILER", "EAGER_COMPILER"})
   void aSnapshotCanMoveToAnotherEngine(final Engine engine) throws IOException {
     final Path disk = Files.copy(Fixtures.path("linux/rootfs.ext4"), directory.resolve("disk"));
     final Path snapshot = directory.resolve("snapshot");

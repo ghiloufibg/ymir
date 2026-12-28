@@ -58,6 +58,8 @@ final class MachineFields {
             throw new AssertionError("Two objects have a field " + name);
           }
         });
+    // The slot after x31 absorbs writes to x0. Nothing reads it, and compiled code leaves it alone.
+    values.computeIfPresent("Hart.registers", (name, all) -> ((List<?>) all).subList(0, 32));
     return values;
   }
 
