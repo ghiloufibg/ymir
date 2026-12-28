@@ -1,0 +1,183 @@
+package io.github.ghiloufibg.ymir.machine;
+
+import io.github.ghiloufibg.ymir.core.InterruptLine;
+import io.github.ghiloufibg.ymir.core.MemoryMap;
+import io.github.ghiloufibg.ymir.cpu.Hart;
+import io.github.ghiloufibg.ymir.cpu.Trap;
+import io.github.ghiloufibg.ymir.devices.BlockStorage;
+import io.github.ghiloufibg.ymir.devices.Clint;
+import io.github.ghiloufibg.ymir.devices.Finisher;
+import io.github.ghiloufibg.ymir.devices.Plic;
+import io.github.ghiloufibg.ymir.devices.Uart;
+import io.github.ghiloufibg.ymir.devices.VirtioBlock;
+import io.github.ghiloufibg.ymir.memory.Ram;
+import io.github.ghiloufibg.ymir.memory.SystemBus;
+import io.github.ghiloufibg.ymir.memory.SystemBus.Mapping;
+import io.github.ghiloufibg.ymir.mmu.AddressTranslator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.IntConsumer;
+
+/**
+ * The whole machine and its run loop. Everything runs on the thread that calls {@link #run}, except
+ * {@link #type}, which any thread may call.
+ */
+public final class Machine implements AutoCloseable {
+  /** Bounds how late console input is noticed, and the real-time timer is checked. */
+  private static final long SLICE_CYCLES = 50_000;
+
+  private final Ram ram;
+  private final SystemBus bus;
+  private final Hart hart;
+  private final Clock clock;
+  private final Clint clint;
+  private final Uart uart;
+  private final boolean hasDisk;
+  private final Finisher finisher = new Finisher();
+  private volatile Thread runner;
+
+  /**
+   * @param console receives the bytes the guest prints
+   * @param disk the caller keeps ownership of it
+   */
+  public Machine(
+      final MachineConfiguration configuration,
+      final IntConsumer console,
+      final Optional<BlockStorage> disk) {
+    ram = new Ram(MemoryMap.RAM_BASE, configuration.ramSize());
+    clock = Clock.of(configuration.clockMode(), this::cycles);
+    clint = new Clint(clock::time, hartLine(Trap.MACHINE_SOFTWARE), hartLine(Trap.MACHINE_TIMER));
+    final Plic plic =
+        new Plic(List.of(hartLine(Trap.MACHINE_EXTERNAL), hartLine(Trap.SUPERVISOR_EXTERNAL)));
+    uart = new Uart(console, plic.source(MemoryMap.UART_IRQ));
+
+    final List<Mapping> mappings = new ArrayList<>();
+    mappings.add(
+        new Mapping("finisher", MemoryMap.FINISHER_BASE, MemoryMap.FINISHER_SIZE, finisher));
+    mappings.add(new Mapping("clint", MemoryMap.CLINT_BASE, MemoryMap.CLINT_SIZE, clint));
+    mappings.add(new Mapping("plic", MemoryMap.PLIC_BASE, MemoryMap.PLIC_SIZE, plic));
+    mappings.add(new Mapping("uart", MemoryMap.UART_BASE, MemoryMap.UART_SIZE, uart));
+    hasDisk = disk.isPresent();
+    disk.map(storage -> new VirtioBlock(storage, ram, plic.source(MemoryMap.VIRTIO_IRQ)))
+        .map(device -> new Mapping("virtio", MemoryMap.VIRTIO_BASE, MemoryMap.VIRTIO_SIZE, device))
+        .ifPresent(mappings::add);
+    bus = new SystemBus(ram, mappings);
+    hart =
+        new Hart(
+            bus,
+            new AddressTranslator(ram, configuration.tlbEnabled()),
+            clint::time,
+            MemoryMap.RAM_BASE);
+  }
+
+  private InterruptLine hartLine(final int interrupt) {
+    return asserted -> {
+      hart().control().setWired(interrupt, asserted);
+      hart().requestAttention();
+    };
+  }
+
+  private long cycles() {
+    return hart.control().cycles();
+  }
+
+  public Hart hart() {
+    return hart;
+  }
+
+  public Ram ram() {
+    return ram;
+  }
+
+  public SystemBus bus() {
+    return bus;
+  }
+
+  boolean hasDisk() {
+    return hasDisk;
+  }
+
+  /** The failure code, once {@link #run} has returned {@link StopReason#FAILURE}. */
+  public int failureCode() {
+    return finisher.request().map(Finisher.Request::code).orElse(0);
+  }
+
+  /** Types a byte on the console. */
+  public void type(final byte value) {
+    uart.receive(value);
+    LockSupport.unpark(runner);
+  }
+
+  /** Runs until the guest stops, or has executed this many more cycles. */
+  public StopReason run(final long maxCycles) {
+    runner = Thread.currentThread();
+    final long limit = saturatedAdd(cycles(), maxCycles);
+    while (finisher.request().isEmpty()) {
+      if (cycles() >= limit) {
+        return StopReason.CYCLE_LIMIT;
+      }
+      if (!prepare()) {
+        return StopReason.IDLE;
+      }
+      if (!hart.isWaiting()) {
+        final long untilTimer = clock.cyclesFor(clint.ticksUntilTimer());
+        final long slice = untilTimer <= 0 ? SLICE_CYCLES : Math.min(untilTimer, SLICE_CYCLES);
+        hart.run(Math.min(limit, cycles() + slice));
+      }
+    }
+    return stopReason(finisher.request().get().kind());
+  }
+
+  /** Runs exactly one step of the hart, for debuggers and traces. */
+  public Optional<StopReason> step() {
+    runner = Thread.currentThread();
+    if (finisher.request().isPresent()) {
+      return finisher.request().map(request -> stopReason(request.kind()));
+    }
+    if (!prepare()) {
+      return Optional.of(StopReason.IDLE);
+    }
+    if (!hart.isWaiting()) {
+      hart.step();
+    }
+    return Optional.empty();
+  }
+
+  /** Lets devices act, and time pass if the hart is waiting. Returns false if it is stuck. */
+  private boolean prepare() {
+    uart.update();
+    clint.update();
+    if (!hart.isWaiting()) {
+      return true;
+    }
+    if (hart.control().hasPendingInterrupt()) {
+      hart.resume();
+      return true;
+    }
+    final long ticks = clint.ticksUntilTimer();
+    final boolean stuck = ticks == Long.MAX_VALUE && clock instanceof Clock.Deterministic;
+    if (!stuck) {
+      clock.idle(ticks);
+    }
+    return !stuck;
+  }
+
+  private static StopReason stopReason(final Finisher.Kind kind) {
+    return switch (kind) {
+      case POWER_OFF -> StopReason.POWER_OFF;
+      case RESET -> StopReason.RESET;
+      case FAILURE -> StopReason.FAILURE;
+    };
+  }
+
+  private static long saturatedAdd(final long a, final long b) {
+    return b > Long.MAX_VALUE - a ? Long.MAX_VALUE : a + b;
+  }
+
+  @Override
+  public void close() {
+    ram.close();
+  }
+}
