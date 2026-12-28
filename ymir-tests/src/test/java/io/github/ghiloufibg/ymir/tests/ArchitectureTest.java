@@ -20,7 +20,7 @@ class ArchitectureTest {
 
   @TestFactory
   Stream<DynamicTest> signatures() {
-    return Fixtures.list("arch-tests", "I-", "M-", "A-", "C-", "Zifencei-").stream()
+    return Fixtures.list("arch-tests", "I-", "M-", "A-", "C-", "Zifencei-", "F-", "D-").stream()
         .filter(file -> Fixtures.name(file).endsWith(".elf"))
         .map(
             program ->

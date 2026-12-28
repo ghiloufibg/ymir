@@ -21,8 +21,8 @@ public final class ControlRegisters {
   private static final long MPP = 3L << MPP_SHIFT;
 
   /**
-   * The floating-point state. Without floating point it means nothing, but keeping it writable is
-   * allowed (section 3.1.6.6) and is what Spike does, which keeps traces identical.
+   * The floating-point state (section 3.1.6.6). Off makes every use of it illegal, and dirty tells
+   * the operating system to save the registers.
    */
   private static final long FS = 3L << 13;
 
@@ -44,6 +44,8 @@ public final class ControlRegisters {
       2L << 62
           | extension('A')
           | extension('C')
+          | extension('D')
+          | extension('F')
           | extension('I')
           | extension('M')
           | extension('S')
@@ -73,6 +75,8 @@ public final class ControlRegisters {
   private final AddressTranslator translator;
   private final LongSupplier time;
 
+  private final SoftFloat arithmetic = new SoftFloat();
+
   private int privilege = Privilege.MACHINE;
   private long mstatus = MODES_64_BIT;
   private long medeleg;
@@ -99,6 +103,7 @@ public final class ControlRegisters {
   private long cycleOffset;
   private long retired;
   private long retiredOffset;
+  private int roundingMode;
 
   ControlRegisters(final AddressTranslator translator, final LongSupplier time) {
     this.translator = translator;
@@ -132,6 +137,8 @@ public final class ControlRegisters {
     cycleOffset = state.value(cycleOffset);
     retired = state.value(retired);
     retiredOffset = state.value(retiredOffset);
+    roundingMode = state.value(roundingMode);
+    arithmetic.transfer(state);
   }
 
   private static long extension(final char letter) {
@@ -154,6 +161,24 @@ public final class ControlRegisters {
   void setCounters(final long newCycles, final long newRetired) {
     cycles = newCycles;
     retired = newRetired;
+  }
+
+  /** The arithmetic unit, which holds the fflags register. */
+  SoftFloat arithmetic() {
+    return arithmetic;
+  }
+
+  /** The frm register, which can hold an invalid mode. */
+  int roundingMode() {
+    return roundingMode;
+  }
+
+  boolean isFloatingPointOn() {
+    return (mstatus & FS) != 0;
+  }
+
+  void markFloatingPointDirty() {
+    mstatus |= FS | STATE_DIRTY;
   }
 
   /** Sets or clears a pending bit driven by a device. */
@@ -298,6 +323,9 @@ public final class ControlRegisters {
     if (number == Csr.SATP) {
       return allowsSfence();
     }
+    if (number <= Csr.FCSR) {
+      return isFloatingPointOn();
+    }
     return number < Csr.CYCLE || number > Csr.HPMCOUNTER31 || isCounterEnabled(number - Csr.CYCLE);
   }
 
@@ -311,7 +339,10 @@ public final class ControlRegisters {
 
   private static boolean exists(final int number) {
     return switch (number) {
-      case Csr.SSTATUS,
+      case Csr.FFLAGS,
+          Csr.FRM,
+          Csr.FCSR,
+          Csr.SSTATUS,
           Csr.SIE,
           Csr.STVEC,
           Csr.SCOUNTEREN,
@@ -362,6 +393,9 @@ public final class ControlRegisters {
   /** Reads an existing register. Unimplemented optional features read as zero. */
   public long read(final int number) {
     return switch (number) {
+      case Csr.FFLAGS -> arithmetic.flags();
+      case Csr.FRM -> roundingMode;
+      case Csr.FCSR -> roundingMode << 5 | arithmetic.flags();
       case Csr.SSTATUS -> mstatus & SSTATUS_VISIBLE;
       case Csr.SIE -> mie & mideleg;
       case Csr.STVEC -> stvec;
@@ -417,6 +451,9 @@ public final class ControlRegisters {
   /** Writes an existing register, ignoring fields that are read-only or unsupported. */
   public void write(final int number, final long value) {
     switch (number) {
+      case Csr.FFLAGS -> setFloatingPointControl(roundingMode, value);
+      case Csr.FRM -> setFloatingPointControl(value, arithmetic.flags());
+      case Csr.FCSR -> setFloatingPointControl(value >>> 5, value);
       case Csr.SSTATUS -> setMstatus(merge(mstatus, value, SSTATUS_WRITABLE));
       case Csr.SIE -> mie = merge(mie, value, mideleg);
       case Csr.STVEC -> stvec = trapVector(value);
@@ -476,6 +513,12 @@ public final class ControlRegisters {
   private void setMstatus(final long value) {
     mstatus = (value & FS) == FS ? value | STATE_DIRTY : value & ~STATE_DIRTY;
     translator.setExecutableReadable((value & MXR) != 0);
+  }
+
+  private void setFloatingPointControl(final long newRoundingMode, final long flags) {
+    roundingMode = (int) newRoundingMode & 7;
+    arithmetic.setFlags((int) flags & 0x1F);
+    markFloatingPointDirty();
   }
 
   /** Modes 2 and 3 are reserved. */

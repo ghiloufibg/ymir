@@ -88,7 +88,7 @@ record CodeRegion(int entry, SortedMap<Integer, Block> blocks) {
 
   /** The user-level instructions, except atomic ones and environment calls. */
   private static boolean isCompilable(final int op) {
-    return op >= Op.LUI && op <= Op.FENCE_I;
+    return op >= Op.LUI && op <= Op.FENCE_I || Op.isFloatingPoint(op);
   }
 
   /** Returns 0 for an instruction that continues on the next page. */

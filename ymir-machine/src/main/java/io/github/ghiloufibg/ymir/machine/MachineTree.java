@@ -82,9 +82,19 @@ final class MachineTree {
                 cells("reg", 0),
                 text("status", "okay"),
                 text("compatible", "riscv"),
-                text("riscv,isa", "rv64imac_zicntr_zicsr_zifencei"),
+                text("riscv,isa", "rv64imafdc_zicntr_zicsr_zifencei"),
                 text("riscv,isa-base", "rv64i"),
-                text("riscv,isa-extensions", "i", "m", "a", "c", "zicntr", "zicsr", "zifencei"),
+                text(
+                    "riscv,isa-extensions",
+                    "i",
+                    "m",
+                    "a",
+                    "f",
+                    "d",
+                    "c",
+                    "zicntr",
+                    "zicsr",
+                    "zifencei"),
                 text("mmu-type", "riscv,sv39"))
             .with(interrupts);
     return Node.of(

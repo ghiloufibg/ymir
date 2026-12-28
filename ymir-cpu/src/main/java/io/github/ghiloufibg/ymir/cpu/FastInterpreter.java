@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.cpu;
 
 import static io.github.ghiloufibg.ymir.cpu.Instruction.immediate;
 import static io.github.ghiloufibg.ymir.cpu.Instruction.length;
+import static io.github.ghiloufibg.ymir.cpu.Instruction.rd;
 import static io.github.ghiloufibg.ymir.cpu.Instruction.rs1;
 import static io.github.ghiloufibg.ymir.cpu.Instruction.rs2;
 import static io.github.ghiloufibg.ymir.cpu.Instruction.target;
@@ -34,14 +35,19 @@ final class FastInterpreter {
   /** Null if disabled. */
   private final Compiler compiler;
 
-  FastInterpreter(final Hart hart, final long[] registers, final Ram ram, final Compiler compiler) {
+  FastInterpreter(
+      final Hart hart,
+      final long[] registers,
+      final FloatingPointUnit floatingPoint,
+      final Ram ram,
+      final Compiler compiler) {
     this.hart = hart;
     this.control = hart.control();
     this.registers = registers;
     this.tlb = hart.translator().tlb();
     this.ram = ram.segment();
     this.decodedPages = ram.decodedPages();
-    this.context = new CompiledContext(tlb, ram);
+    this.context = new CompiledContext(tlb, ram, floatingPoint);
     this.compiler = compiler;
   }
 
@@ -309,7 +315,9 @@ final class FastInterpreter {
             ram.set(Ram.LONG, offset, x[rs2(d)]);
           }
           default -> {
-            break nextPage;
+            if (!executeFloatingPoint(d, dataContext)) {
+              break nextPage;
+            }
           }
         }
         pc += length(d);
@@ -318,6 +326,25 @@ final class FastInterpreter {
     }
     hart.setPc(pc);
     return executed;
+  }
+
+  /** Returns false if the instruction is another one, or needs the reference interpreter. */
+  private boolean executeFloatingPoint(final long instruction, final int dataContext) {
+    final int op = Instruction.op(instruction);
+    if (!Op.isFloatingPoint(op)) {
+      return false;
+    }
+    final long integer = registers[rs1(instruction)];
+    if (op <= Op.FSD) {
+      context.accessFloatingPoint(
+          op, dataContext, integer + immediate(instruction), rd(instruction), rs2(instruction));
+      return !context.missed;
+    }
+    final long result = CompiledContext.compute(context, instruction, integer);
+    if (!context.missed && Op.writesInteger(op)) {
+      registers[target(instruction)] = result;
+    }
+    return !context.missed;
   }
 
   /** Returns 0, which no case handles, for an instruction that continues on the next page. */

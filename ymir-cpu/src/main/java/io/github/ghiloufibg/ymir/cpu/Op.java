@@ -105,6 +105,71 @@ public final class Op {
   public static final int AMOMAX_D = 97;
   public static final int AMOMINU_D = 98;
   public static final int AMOMAXU_D = 99;
+  public static final int FLW = 100;
+  public static final int FLD = 101;
+  public static final int FSW = 102;
+  public static final int FSD = 103;
+  public static final int FMADD_S = 104;
+  public static final int FMSUB_S = 105;
+  public static final int FNMSUB_S = 106;
+  public static final int FNMADD_S = 107;
+  public static final int FADD_S = 108;
+  public static final int FSUB_S = 109;
+  public static final int FMUL_S = 110;
+  public static final int FDIV_S = 111;
+  public static final int FSQRT_S = 112;
+  public static final int FSGNJ_S = 113;
+  public static final int FSGNJN_S = 114;
+  public static final int FSGNJX_S = 115;
+  public static final int FMIN_S = 116;
+  public static final int FMAX_S = 117;
+  public static final int FCVT_S_W = 118;
+  public static final int FCVT_S_WU = 119;
+  public static final int FCVT_S_L = 120;
+  public static final int FCVT_S_LU = 121;
+  public static final int FMV_W_X = 122;
+  public static final int FMADD_D = 123;
+  public static final int FMSUB_D = 124;
+  public static final int FNMSUB_D = 125;
+  public static final int FNMADD_D = 126;
+  public static final int FADD_D = 127;
+  public static final int FSUB_D = 128;
+  public static final int FMUL_D = 129;
+  public static final int FDIV_D = 130;
+  public static final int FSQRT_D = 131;
+  public static final int FSGNJ_D = 132;
+  public static final int FSGNJN_D = 133;
+  public static final int FSGNJX_D = 134;
+  public static final int FMIN_D = 135;
+  public static final int FMAX_D = 136;
+  public static final int FCVT_D_W = 137;
+  public static final int FCVT_D_WU = 138;
+  public static final int FCVT_D_L = 139;
+  public static final int FCVT_D_LU = 140;
+  public static final int FMV_D_X = 141;
+  public static final int FCVT_S_D = 142;
+  public static final int FCVT_D_S = 143;
+  public static final int FCVT_W_S = 144;
+  public static final int FCVT_WU_S = 145;
+  public static final int FCVT_L_S = 146;
+  public static final int FCVT_LU_S = 147;
+  public static final int FMV_X_W = 148;
+  public static final int FEQ_S = 149;
+  public static final int FLT_S = 150;
+  public static final int FLE_S = 151;
+  public static final int FCLASS_S = 152;
+  public static final int FCVT_W_D = 153;
+  public static final int FCVT_WU_D = 154;
+  public static final int FCVT_L_D = 155;
+  public static final int FCVT_LU_D = 156;
+  public static final int FMV_X_D = 157;
+  public static final int FEQ_D = 158;
+  public static final int FLT_D = 159;
+  public static final int FLE_D = 160;
+  public static final int FCLASS_D = 161;
+
+  /** Added to a single precision operation, up to FMV_W_X, to get the double precision one. */
+  static final int TO_DOUBLE = FMADD_D - FMADD_S;
 
   private static final List<String> NAMES =
       List.of(
@@ -206,9 +271,99 @@ public final class Op {
           "amomin.d",
           "amomax.d",
           "amominu.d",
-          "amomaxu.d");
+          "amomaxu.d",
+          "flw",
+          "fld",
+          "fsw",
+          "fsd",
+          "fmadd.s",
+          "fmsub.s",
+          "fnmsub.s",
+          "fnmadd.s",
+          "fadd.s",
+          "fsub.s",
+          "fmul.s",
+          "fdiv.s",
+          "fsqrt.s",
+          "fsgnj.s",
+          "fsgnjn.s",
+          "fsgnjx.s",
+          "fmin.s",
+          "fmax.s",
+          "fcvt.s.w",
+          "fcvt.s.wu",
+          "fcvt.s.l",
+          "fcvt.s.lu",
+          "fmv.w.x",
+          "fmadd.d",
+          "fmsub.d",
+          "fnmsub.d",
+          "fnmadd.d",
+          "fadd.d",
+          "fsub.d",
+          "fmul.d",
+          "fdiv.d",
+          "fsqrt.d",
+          "fsgnj.d",
+          "fsgnjn.d",
+          "fsgnjx.d",
+          "fmin.d",
+          "fmax.d",
+          "fcvt.d.w",
+          "fcvt.d.wu",
+          "fcvt.d.l",
+          "fcvt.d.lu",
+          "fmv.d.x",
+          "fcvt.s.d",
+          "fcvt.d.s",
+          "fcvt.w.s",
+          "fcvt.wu.s",
+          "fcvt.l.s",
+          "fcvt.lu.s",
+          "fmv.x.w",
+          "feq.s",
+          "flt.s",
+          "fle.s",
+          "fclass.s",
+          "fcvt.w.d",
+          "fcvt.wu.d",
+          "fcvt.l.d",
+          "fcvt.lu.d",
+          "fmv.x.d",
+          "feq.d",
+          "flt.d",
+          "fle.d",
+          "fclass.d");
 
   private Op() {}
+
+  /** Whether the instruction belongs to the F or D extension. */
+  public static boolean isFloatingPoint(final int op) {
+    return op >= FLW;
+  }
+
+  /** Whether a floating-point instruction has an integer register as its destination. */
+  public static boolean writesInteger(final int op) {
+    return op >= FCVT_W_S;
+  }
+
+  /** Whether a floating-point instruction has an integer register as its first operand. */
+  public static boolean readsInteger(final int op) {
+    return op >= FLW && op <= FSD
+        || op >= FCVT_S_W && op <= FMV_W_X
+        || op >= FCVT_D_W && op <= FMV_D_X;
+  }
+
+  /** How many operands a floating-point instruction that does not access memory has. */
+  public static int floatingPointOperands(final int op) {
+    final int anyFormat = op >= FMADD_D && op <= FMV_D_X ? op - TO_DOUBLE : op;
+    if (anyFormat >= FMADD_S && anyFormat <= FNMADD_S) {
+      return 3;
+    }
+    final boolean computes = anyFormat >= FADD_S && anyFormat <= FMAX_S && anyFormat != FSQRT_S;
+    final boolean compares = op >= FEQ_S && op <= FLE_S || op >= FEQ_D && op <= FLE_D;
+    return computes || compares ? 2 : 1;
+  }
 
   /** The assembly mnemonic. */
   public static String name(final int op) {

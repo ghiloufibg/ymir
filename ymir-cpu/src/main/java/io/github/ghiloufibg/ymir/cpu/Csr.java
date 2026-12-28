@@ -2,6 +2,9 @@ package io.github.ghiloufibg.ymir.cpu;
 
 /** Control register numbers. */
 public final class Csr {
+  public static final int FFLAGS = 0x001;
+  public static final int FRM = 0x002;
+  public static final int FCSR = 0x003;
   public static final int SSTATUS = 0x100;
   public static final int SIE = 0x104;
   public static final int STVEC = 0x105;

@@ -8,8 +8,8 @@ import io.github.ghiloufibg.ymir.mmu.AddressTranslator;
 import java.util.function.LongSupplier;
 
 /**
- * One RV64IMAC core. This class is the reference interpreter: one instruction at a time, every case
- * handled, no shortcuts.
+ * One RV64IMAFDC core. This class is the reference interpreter: one instruction at a time, every
+ * case handled, no shortcuts.
  *
  * <p>A guest fault never throws. The failing operation records a trap, and {@link #step} enters it
  * once the operation returns.
@@ -21,6 +21,7 @@ public final class Hart {
   private final AddressTranslator translator;
   private final ControlRegisters control;
   private final long[] registers = new long[Instruction.DISCARD + 1];
+  private final FloatingPointUnit floatingPoint;
   private final MemoryAccess access = new MemoryAccess();
 
   /** Null if disabled. */
@@ -46,11 +47,12 @@ public final class Hart {
     this.bus = bus;
     this.translator = translator;
     this.control = new ControlRegisters(translator, time);
+    this.floatingPoint = new FloatingPointUnit(control);
     this.pc = resetAddress;
     this.fastInterpreter =
         engine == Engine.REFERENCE
             ? null
-            : new FastInterpreter(this, registers, ram, compiler(engine, ram));
+            : new FastInterpreter(this, registers, floatingPoint, ram, compiler(engine, ram));
   }
 
   private static Compiler compiler(final Engine engine, final Ram ram) {
@@ -71,6 +73,7 @@ public final class Hart {
     reservation = state.value(reservation);
     waiting = state.value(waiting);
     control.transfer(state);
+    floatingPoint.transfer(state);
     translator.transfer(state);
   }
 
@@ -96,6 +99,15 @@ public final class Hart {
 
   public void setRegister(final int number, final long value) {
     registers[number == 0 ? Instruction.DISCARD : number] = value;
+  }
+
+  /** The bits of a floating-point register. */
+  public long floatingPointRegister(final int number) {
+    return floatingPoint.register(number);
+  }
+
+  public void setFloatingPointRegister(final int number, final long value) {
+    floatingPoint.setRegister(number, value);
   }
 
   /** Pass null to stop listening. */
@@ -303,7 +315,43 @@ public final class Hart {
       case Op.EBREAK -> raise(Trap.BREAKPOINT, pc);
       case Op.MRET, Op.SRET, Op.WFI, Op.SFENCE_VMA -> privileged(instruction, a);
       case Op.ILLEGAL -> raiseIllegal();
-      default -> atomic(instruction, a, b);
+      default -> {
+        if (Op.isFloatingPoint(Instruction.op(instruction))) {
+          floatingPoint(instruction, a, a + immediate);
+        } else {
+          atomic(instruction, a, b);
+        }
+      }
+    }
+  }
+
+  private void floatingPoint(final long instruction, final long integer, final long address) {
+    final int op = Instruction.op(instruction);
+    if (!floatingPoint.allows(instruction)) {
+      raiseIllegal();
+      return;
+    }
+    switch (op) {
+      case Op.FLW, Op.FLD -> {
+        final long value = readMemory(address, op == Op.FLW ? 4 : 8);
+        if (trapCause != Trap.NONE) {
+          return;
+        }
+        if (op == Op.FLW) {
+          floatingPoint.setSingle(Instruction.rd(instruction), value);
+        } else {
+          floatingPoint.setRegister(Instruction.rd(instruction), value);
+        }
+      }
+      case Op.FSW, Op.FSD ->
+          store(
+              address, op == Op.FSW ? 4 : 8, floatingPoint.register(Instruction.rs2(instruction)));
+      default -> {
+        final long result = floatingPoint.execute(instruction, integer);
+        if (Op.writesInteger(op)) {
+          registers[Instruction.target(instruction)] = result;
+        }
+      }
     }
   }
 

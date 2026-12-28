@@ -21,6 +21,7 @@ import java.lang.invoke.MethodType;
 final class CompiledContext {
   private static final MethodType LOAD = methodType(long.class, int.class, long.class);
   private static final MethodType STORE = methodType(void.class, int.class, long.class, long.class);
+  private static final MethodType COMPUTE = methodType(long.class, long.class, long.class);
 
   final MethodHandle lb = handle("loadByte", LOAD);
   final MethodHandle lh = handle("loadHalf", LOAD);
@@ -34,9 +35,17 @@ final class CompiledContext {
   final MethodHandle sw = handle("storeWord", STORE);
   final MethodHandle sd = handle("storeDouble", STORE);
 
+  // These take the number of a floating-point register instead of a value.
+  final MethodHandle flw = handle("loadFloatingPointWord", STORE);
+  final MethodHandle fld = handle("loadFloatingPointDouble", STORE);
+  final MethodHandle fsw = handle("storeFloatingPointWord", STORE);
+  final MethodHandle fsd = handle("storeFloatingPointDouble", STORE);
+
+  final MethodHandle compute = handle("compute", COMPUTE);
+
   /**
-   * Set by an access that is not a plain one to RAM, which then has not happened. The code must
-   * stop before that instruction.
+   * Set by an access that is not a plain one to RAM, or an illegal instruction, which then has not
+   * happened. The code must stop before that instruction.
    */
   boolean missed;
 
@@ -46,8 +55,10 @@ final class CompiledContext {
   private final Tlb tlb;
   private final MemorySegment ram;
   private final DecodedPages decodedPages;
+  private final FloatingPointUnit floatingPoint;
 
-  CompiledContext(final Tlb tlb, final Ram ram) {
+  CompiledContext(final Tlb tlb, final Ram ram, final FloatingPointUnit floatingPoint) {
+    this.floatingPoint = floatingPoint;
     this.tlb = tlb;
     this.ram = ram.segment();
     this.decodedPages = ram.decodedPages();
@@ -149,5 +160,68 @@ final class CompiledContext {
     if (!context.missed) {
       context.ram.set(Ram.LONG, offset, value);
     }
+  }
+
+  /** Executes FLW, FLD, FSW or FSD, unless it misses. */
+  void accessFloatingPoint(
+      final int op, final int dataContext, final long address, final int rd, final int rs2) {
+    if (!floatingPoint.isOn()) {
+      missed = true;
+      return;
+    }
+    switch (op) {
+      case Op.FLW -> {
+        final long value = loadUnsignedWord(this, dataContext, address);
+        if (!missed) {
+          floatingPoint.setSingle(rd, value);
+        }
+      }
+      case Op.FLD -> {
+        final long value = loadDouble(this, dataContext, address);
+        if (!missed) {
+          floatingPoint.setRegister(rd, value);
+        }
+      }
+      case Op.FSW -> storeWord(this, dataContext, address, floatingPoint.register(rs2));
+      default -> storeDouble(this, dataContext, address, floatingPoint.register(rs2));
+    }
+  }
+
+  private static void loadFloatingPointWord(
+      final CompiledContext context,
+      final int dataContext,
+      final long address,
+      final long register) {
+    context.accessFloatingPoint(Op.FLW, dataContext, address, (int) register, (int) register);
+  }
+
+  private static void loadFloatingPointDouble(
+      final CompiledContext context,
+      final int dataContext,
+      final long address,
+      final long register) {
+    context.accessFloatingPoint(Op.FLD, dataContext, address, (int) register, (int) register);
+  }
+
+  private static void storeFloatingPointWord(
+      final CompiledContext context,
+      final int dataContext,
+      final long address,
+      final long register) {
+    context.accessFloatingPoint(Op.FSW, dataContext, address, (int) register, (int) register);
+  }
+
+  private static void storeFloatingPointDouble(
+      final CompiledContext context,
+      final int dataContext,
+      final long address,
+      final long register) {
+    context.accessFloatingPoint(Op.FSD, dataContext, address, (int) register, (int) register);
+  }
+
+  /** Executes any other floating-point instruction. See {@link FloatingPointUnit#execute}. */
+  static long compute(final CompiledContext context, final long instruction, final long integer) {
+    context.missed = !context.floatingPoint.allows(instruction);
+    return context.missed ? 0 : context.floatingPoint.execute(instruction, integer);
   }
 }

@@ -36,7 +36,13 @@ public final class SpikeTrace implements ExecutionListener {
     appendHex(raw, Decoder.isCompressed(raw) ? 2 : 4);
     line.append(')');
     final int rd = Instruction.rd(instruction);
-    if (rd != 0 && writesRegister(Instruction.op(instruction))) {
+    final int op = Instruction.op(instruction);
+    if (Op.isFloatingPoint(op) && !Op.writesInteger(op)) {
+      if (op != Op.FSW && op != Op.FSD) {
+        line.append(" f").append(rd).append(rd < 10 ? "  " : " ");
+        appendHex(hart.floatingPointRegister(rd), 8);
+      }
+    } else if (rd != 0 && writesRegister(op)) {
       line.append(" x").append(rd).append(rd < 10 ? "  " : " ");
       appendHex(hart.register(rd), 8);
     }

@@ -28,6 +28,7 @@ public final class DebuggerShell {
       continue [CYCLES]     run to the next breakpoint
       step [COUNT]          execute instructions
       registers             show the registers
+      floating              show the floating-point registers
       control [NAME]        show control registers
       memory ADDRESS [N]    show N bytes of virtual memory
       physical ADDRESS [N]  show N bytes of physical memory
@@ -123,6 +124,8 @@ public final class DebuggerShell {
       step(arguments.isEmpty() ? 1 : number(arguments));
     } else if ("registers".startsWith(command)) {
       showRegisters();
+    } else if ("floating".startsWith(command)) {
+      showFloatingPointRegisters();
     } else if ("memory".startsWith(command)) {
       showMemory(arguments, false);
     } else if ("physical".startsWith(command)) {
@@ -235,6 +238,19 @@ public final class DebuggerShell {
           Disassembler.registerName(i), hart().register(i), i % 4 == 0 ? "\n" : "  ");
     }
     output.println();
+  }
+
+  /** The number is the double precision value, unless the upper half marks it as single. */
+  private void showFloatingPointRegisters() {
+    for (int i = 0; i < 32; i++) {
+      final long bits = hart().floatingPointRegister(i);
+      final boolean isSingle = bits >>> 32 == 0xFFFF_FFFFL;
+      output.printf(
+          "%-4s 0x%016x  %s%n",
+          Disassembler.floatingPointRegisterName(i),
+          bits,
+          isSingle ? Float.intBitsToFloat((int) bits) + "f" : Double.longBitsToDouble(bits));
+    }
   }
 
   private void showControlRegisters(final String name) {

@@ -30,6 +30,20 @@ class DisassemblerTest {
           12B50073 | sfence.vma a0, a1
           852E     | add        a0, zero, a1
           10200073 | sret
+          2588     | fld        fa0, 8(a1)
+          B022     | fsd        fs0, 32(sp)
+          FEA5AE27 | fsw        fa0, -4(a1)
+          6AC5F543 | fmadd.d    fa0, fa1, fa2, fa3
+          68C5954B | fnmsub.s   fa0, fa1, fa2, fa3, rtz
+          00C5F553 | fadd.s     fa0, fa1, fa2
+          5A0FF053 | fsqrt.d    ft0, ft11
+          C2051553 | fcvt.w.d   a0, fa0, rtz
+          4015F553 | fcvt.s.d   fa0, fa1
+          D235F553 | fcvt.d.lu  fa0, a1
+          E0050553 | fmv.x.w    a0, fa0
+          A2B52553 | feq.d      a0, fa0, fa1
+          E00D9553 | fclass.s   a0, fs11
+          00359573 | csrrw      a0, fcsr, a1
           00000000 | illegal
           """)
   void disassemblesInstructions(final String raw, final String expected) {

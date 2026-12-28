@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 /** Runs the reference simulator, configured with the same features as Ymir. */
 final class Spike {
   private static final List<String> OPTIONS =
-      List.of("--isa=rv64imac_zicntr_zicclsm", "--triggers=0", "-m16");
+      List.of("--isa=rv64imafdc_zicntr_zicclsm", "--triggers=0", "-m16");
 
   private Spike() {}
 

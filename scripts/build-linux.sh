@@ -1,5 +1,6 @@
 #!/bin/sh
-# OpenSBI, Linux and a BusyBox userland on musl, all for rv64imac with the soft-float lp64 ABI.
+# OpenSBI, Linux and a BusyBox userland on musl, all built for rv64imac with the soft-float lp64 ABI.
+# The kernel still saves the floating-point registers of programs that use them.
 . "$(dirname "$0")/common.sh"
 checkout https://github.com/riscv-software-src/opensbi "$OPENSBI_TAG" opensbi
 unpack "https://codeload.github.com/torvalds/linux/tar.gz/refs/tags/$LINUX_TAG" "$LINUX_SHA256" linux

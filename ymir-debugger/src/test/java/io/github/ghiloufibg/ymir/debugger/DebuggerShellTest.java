@@ -91,12 +91,22 @@ class DebuggerShellTest {
   }
 
   @Test
+  void shows_floating_point_registers() {
+    machine.hart().setFloatingPointRegister(10, Double.doubleToRawLongBits(0.5));
+    machine.hart().setFloatingPointRegister(11, 0xFFFF_FFFF_3FC0_0000L);
+
+    assertThat(run("floating"))
+        .contains("fa0  0x3fe0000000000000  0.5")
+        .contains("fa1  0xffffffff3fc00000  1.5f");
+  }
+
+  @Test
   void shows_memory_and_control_registers() {
     assertThat(run("memory 0x80000010 8", "physical 0x0 4", "control misa", "list start 1"))
         .contains("44 43 42 41 00 00 00 00")
         .contains("DCBA....")
         .contains("-- -- -- --")
-        .contains("misa       0x8000000000141105")
+        .contains("misa       0x800000000014112d")
         .contains("<start>: 00100513  addi       a0, zero, 1");
   }
 

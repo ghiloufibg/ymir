@@ -47,7 +47,7 @@ class BootTest {
           .containsPattern("Platform Timer Device +: aclint-mtimer @ 10000000Hz")
           .containsPattern("Platform Console Device +: uart8250")
           .containsPattern("Platform Shutdown Device +: syscon-poweroff")
-          .containsPattern("Boot HART Base ISA +: rv64imac")
+          .containsPattern("Boot HART Base ISA +: rv64imafdc")
           .contains("Hello from supervisor mode");
     }
   }
@@ -77,7 +77,7 @@ class BootTest {
       guest.expect("# ");
 
       assertThat(guest.command("uname -a")).contains("Linux ymir 6.12.0").contains("riscv64");
-      assertThat(guest.command("cat /proc/cpuinfo")).contains("rv64imac").contains("sv39");
+      assertThat(guest.command("cat /proc/cpuinfo")).contains("rv64imafdc").contains("sv39");
       assertThat(guest.command("ls /")).contains("bin").contains("lost+found");
       guest.command("echo persistent > /root/note");
       guest.type("exit\n");

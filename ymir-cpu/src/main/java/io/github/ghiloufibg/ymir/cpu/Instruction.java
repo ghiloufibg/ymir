@@ -8,8 +8,11 @@ package io.github.ghiloufibg.ymir.cpu;
  * immediate  0      compressed rs2    rs1    rd     op
  * </pre>
  *
- * An rd of x0 is stored as {@link #DISCARD}, a register that exists only to absorb writes. Zero is
- * never a valid instruction.
+ * Floating-point instructions that do not access memory have no immediate. It holds their rounding
+ * mode in bits 0 to 2, and rs3 in bits 3 to 7.
+ *
+ * <p>An rd of x0 is stored as {@link #DISCARD}, a register that exists only to absorb writes. Zero
+ * is never a valid instruction.
  */
 public final class Instruction {
   static final int DISCARD = 32;
@@ -48,6 +51,15 @@ public final class Instruction {
 
   public static long immediate(final long instruction) {
     return instruction >> 32;
+  }
+
+  public static int rs3(final long instruction) {
+    return (int) (instruction >>> 35) & 0x1F;
+  }
+
+  /** As encoded, or 0 for an instruction without one. 7 stands for the mode in frm. */
+  public static int roundingMode(final long instruction) {
+    return (int) (instruction >>> 32) & 7;
   }
 
   /** 2 or 4 bytes. */

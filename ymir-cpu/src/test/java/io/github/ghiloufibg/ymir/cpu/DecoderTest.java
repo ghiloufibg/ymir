@@ -43,7 +43,10 @@ class DecoderTest {
       0x0000_4002, // c.lwsp with rd = x0
       0x0000_8002, // c.jr with rs1 = x0
       0x0000_6101, // c.addi16sp with a zero immediate
-      0x0000_2007, // flw
+      0x0000_1007, // A floating-point load of no existing width.
+      0x04C5_F553, // fadd in half precision
+      0x4205_F553 | 2 << 20, // fcvt.d from no existing format
+      0x5815_F553, // fsqrt with rs2 != 0
       0x0000_7003, // A load of no existing width.
       0x4000_1013, // slli with a wrong function
       0x1010_202F // lr.w with rs2 != 0

@@ -23,7 +23,7 @@ class CompilerTest {
   private static final int A0 = 10;
 
   private final Ram ram = new Ram(0x8000_0000L, 1 << 20);
-  private final CompiledContext context = new CompiledContext(new Tlb(), ram);
+  private final CompiledContext context = new CompiledContext(new Tlb(), ram, null);
   private final long[] registers = new long[Instruction.DISCARD + 1];
 
   @AfterEach

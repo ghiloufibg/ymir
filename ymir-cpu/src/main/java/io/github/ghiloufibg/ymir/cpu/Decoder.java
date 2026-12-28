@@ -57,15 +57,22 @@ public final class Decoder {
     final int function7 = raw >>> 25;
     return switch (raw & 0x7F) {
       case 0x03 -> LOADS[function3];
+      case 0x07 -> function3 == 2 ? Op.FLW : function3 == 3 ? Op.FLD : Op.ILLEGAL;
       case 0x0F -> function3 == 0 ? Op.FENCE : function3 == 1 ? Op.FENCE_I : Op.ILLEGAL;
       case 0x13 -> integerImmediate(function3, function7);
       case 0x17 -> Op.AUIPC;
       case 0x1B -> wordImmediate(function3, function7);
       case 0x23 -> STORES[function3];
+      case 0x27 -> function3 == 2 ? Op.FSW : function3 == 3 ? Op.FSD : Op.ILLEGAL;
       case 0x2F -> atomic(function3, raw >>> 27, raw >>> 20 & 0x1F);
       case 0x33 -> integer(function3, function7, INTEGER, MULTIPLY, Op.SUB, Op.SRA);
       case 0x37 -> Op.LUI;
       case 0x3B -> integer(function3, function7, INTEGER_WORD, MULTIPLY_WORD, Op.SUBW, Op.SRAW);
+      case 0x43 -> fused(Op.FMADD_S, function7);
+      case 0x47 -> fused(Op.FMSUB_S, function7);
+      case 0x4B -> fused(Op.FNMSUB_S, function7);
+      case 0x4F -> fused(Op.FNMADD_S, function7);
+      case 0x53 -> floatingPoint(function3, function7, raw >>> 20 & 0x1F);
       case 0x63 -> BRANCHES[function3];
       case 0x67 -> function3 == 0 ? Op.JALR : Op.ILLEGAL;
       case 0x6F -> Op.JAL;
@@ -134,6 +141,61 @@ public final class Decoder {
     return word == Op.ILLEGAL || function3 == 2 ? word : word + (Op.LR_D - Op.LR_W);
   }
 
+  private static int fused(final int single, final int function7) {
+    return switch (function7 & 3) {
+      case 0 -> single;
+      case 1 -> single + Op.TO_DOUBLE;
+      default -> Op.ILLEGAL;
+    };
+  }
+
+  private static int floatingPoint(final int function3, final int function7, final int rs2) {
+    final int format = function7 & 3;
+    if (format > 1) {
+      return Op.ILLEGAL;
+    }
+    final int function5 = function7 >>> 2;
+    if (function5 == 0x08) {
+      return format == 0 && rs2 == 1
+          ? Op.FCVT_S_D
+          : format == 1 && rs2 == 0 ? Op.FCVT_D_S : Op.ILLEGAL;
+    }
+    final int single =
+        switch (function5) {
+          case 0x00 -> Op.FADD_S;
+          case 0x01 -> Op.FSUB_S;
+          case 0x02 -> Op.FMUL_S;
+          case 0x03 -> Op.FDIV_S;
+          case 0x0B -> rs2 == 0 ? Op.FSQRT_S : Op.ILLEGAL;
+          case 0x04 -> function3 < 3 ? Op.FSGNJ_S + function3 : Op.ILLEGAL;
+          case 0x05 -> function3 < 2 ? Op.FMIN_S + function3 : Op.ILLEGAL;
+          case 0x14 -> function3 < 3 ? Op.FLE_S - function3 : Op.ILLEGAL;
+          case 0x18 -> rs2 < 4 ? Op.FCVT_W_S + rs2 : Op.ILLEGAL;
+          case 0x1A -> rs2 < 4 ? Op.FCVT_S_W + rs2 : Op.ILLEGAL;
+          case 0x1C ->
+              rs2 != 0 || function3 > 1 ? Op.ILLEGAL : function3 == 0 ? Op.FMV_X_W : Op.FCLASS_S;
+          case 0x1E -> rs2 == 0 && function3 == 0 ? Op.FMV_W_X : Op.ILLEGAL;
+          default -> Op.ILLEGAL;
+        };
+    if (single == Op.ILLEGAL || format == 0) {
+      return single;
+    }
+    return single + (Op.writesInteger(single) ? Op.FCVT_W_D - Op.FCVT_W_S : Op.TO_DOUBLE);
+  }
+
+  /** The rounding mode, or 0 where the field is a part of the operation code. */
+  private static int roundingMode(final int raw) {
+    final int function5 = raw >>> 27;
+    final boolean isPartOfCode =
+        (raw & 0x7F) == 0x53
+            && (function5 == 0x04
+                || function5 == 0x05
+                || function5 == 0x14
+                || function5 == 0x1C
+                || function5 == 0x1E);
+    return isPartOfCode ? 0 : raw >>> 12 & 7;
+  }
+
   private static int system(final int raw) {
     if (raw >>> 25 == 0x09 && (raw >>> 7 & 0x1F) == 0) {
       return Op.SFENCE_VMA;
@@ -151,7 +213,8 @@ public final class Decoder {
   private static int immediate(final int raw, final int op) {
     return switch (raw & 0x7F) {
       case 0x17, 0x37 -> raw & 0xFFFF_F000;
-      case 0x23 -> raw >> 25 << 5 | raw >>> 7 & 0x1F;
+      case 0x23, 0x27 -> raw >> 25 << 5 | raw >>> 7 & 0x1F;
+      case 0x43, 0x47, 0x4B, 0x4F, 0x53 -> raw >>> 27 << 3 | roundingMode(raw);
       case 0x63 ->
           raw >> 31 << 12
               | (raw >>> 7 & 1) << 11

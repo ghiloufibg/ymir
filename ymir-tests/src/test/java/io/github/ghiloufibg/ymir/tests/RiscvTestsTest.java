@@ -31,6 +31,11 @@ class RiscvTestsTest {
   }
 
   @TestFactory
+  Stream<DynamicTest> floatingPoint() {
+    return programs(MACHINE, "rv64uf", "rv64ud");
+  }
+
+  @TestFactory
   Stream<DynamicTest> machineAndSupervisorModes() {
     return programs(MACHINE, "rv64mi-p", "rv64si-p");
   }
@@ -49,7 +54,7 @@ class RiscvTestsTest {
   void the_whole_suite_is_present() {
     final List<Path> programs = Fixtures.list("riscv-tests", "rv64");
 
-    assertThat(programs).hasSize(200);
+    assertThat(programs).hasSize(246);
   }
 
   @Test

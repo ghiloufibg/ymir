@@ -37,6 +37,8 @@ final class CodeGenerator {
   private static final MethodTypeDesc LOAD = MethodTypeDesc.of(CD_long, CONTEXT, CD_int, CD_long);
   private static final MethodTypeDesc STORE =
       MethodTypeDesc.of(CD_void, CONTEXT, CD_int, CD_long, CD_long);
+  private static final MethodTypeDesc COMPUTE =
+      MethodTypeDesc.of(CD_long, CONTEXT, CD_long, CD_long);
   private static final MethodTypeDesc TWO_LONGS = MethodTypeDesc.of(CD_long, CD_long, CD_long);
   private static final MethodTypeDesc TWO_INTS = MethodTypeDesc.of(CD_int, CD_int, CD_int);
 
@@ -124,10 +126,16 @@ final class CodeGenerator {
   }
 
   private void noteRegisters(final long instruction) {
-    used.add(Instruction.rs1(instruction));
-    used.add(Instruction.rs2(instruction));
+    final int op = Instruction.op(instruction);
+    final boolean isFloatingPoint = Op.isFloatingPoint(op);
+    if (!isFloatingPoint || Op.readsInteger(op)) {
+      used.add(Instruction.rs1(instruction));
+    }
+    if (!isFloatingPoint) {
+      used.add(Instruction.rs2(instruction));
+    }
     final int target = Instruction.target(instruction);
-    if (target != Instruction.DISCARD) {
+    if (target != Instruction.DISCARD && (!isFloatingPoint || Op.writesInteger(op))) {
       written.add(target);
       used.add(target);
     }
@@ -266,6 +274,10 @@ final class CodeGenerator {
     if (op == Op.FENCE || op == Op.FENCE_I) {
       return;
     }
+    if (Op.isFloatingPoint(op)) {
+      writeFloatingPoint(instruction, exit(offset, executed, false));
+      return;
+    }
     if (op >= Op.LB && op <= Op.LWU) {
       writeLoad(instruction, exit(offset, executed, false));
       return;
@@ -303,6 +315,31 @@ final class CodeGenerator {
     } else {
       code.lstore(LOADED);
       leaveOnMiss(miss);
+      code.lload(LOADED);
+      storeTarget(instruction);
+    }
+  }
+
+  private void writeFloatingPoint(final long instruction, final Label miss) {
+    final int op = Instruction.op(instruction);
+    if (op <= Op.FSD) {
+      final boolean isLoad = op == Op.FLW || op == Op.FLD;
+      code.aload(CONTEXT_VARIABLE).getfield(CONTEXT, accessor(instruction), METHOD_HANDLE);
+      code.aload(CONTEXT_VARIABLE).iload(DATA_CONTEXT);
+      loadAddress(instruction);
+      code.loadConstant(
+          (long) (isLoad ? Instruction.rd(instruction) : Instruction.rs2(instruction)));
+      code.invokevirtual(METHOD_HANDLE, "invokeExact", STORE);
+      leaveOnMiss(miss);
+      return;
+    }
+    code.aload(CONTEXT_VARIABLE).getfield(CONTEXT, "compute", METHOD_HANDLE);
+    code.aload(CONTEXT_VARIABLE).loadConstant(instruction);
+    loadRegister(Op.readsInteger(op) ? Instruction.rs1(instruction) : 0);
+    code.invokevirtual(METHOD_HANDLE, "invokeExact", COMPUTE);
+    code.lstore(LOADED);
+    leaveOnMiss(miss);
+    if (Op.writesInteger(op) && Instruction.target(instruction) != Instruction.DISCARD) {
       code.lload(LOADED);
       storeTarget(instruction);
     }

@@ -37,6 +37,7 @@ final class ControlRegisterNames {
     numbers.put("sip", Csr.SIP);
     numbers.put("scounteren", Csr.SCOUNTEREN);
     numbers.put("satp", Csr.SATP);
+    numbers.put("fcsr", Csr.FCSR);
     numbers.put("cycle", Csr.CYCLE);
     numbers.put("time", Csr.TIME);
     numbers.put("instret", Csr.INSTRET);

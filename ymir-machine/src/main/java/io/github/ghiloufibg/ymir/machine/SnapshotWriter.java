@@ -39,7 +39,7 @@ public final class SnapshotWriter {
   static final long MAGIC = 0x594D_4952_534E_4150L; // "YMIRSNAP"
 
   /** Changes whenever any component transfers its state differently. */
-  static final int VERSION = 1;
+  static final int VERSION = 2;
 
   static final int BLOCK_SIZE = 4096;
   static final long END = 0x454E_44L; // "END"

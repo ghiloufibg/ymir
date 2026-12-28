@@ -184,10 +184,11 @@ class EngineTest {
       Csr.STVAL,
       Csr.SATP,
       Csr.MIP,
+      Csr.FCSR,
       Csr.CYCLE,
       Csr.INSTRET
     };
-    final long[] state = new long[33 + controls.length];
+    final long[] state = new long[65 + controls.length];
     state[0] = hart.pc();
     for (int i = 1; i < 32; i++) {
       state[i] = hart.register(i);
@@ -195,6 +196,9 @@ class EngineTest {
     state[32] = hart.control().privilege();
     for (int i = 0; i < controls.length; i++) {
       state[33 + i] = hart.control().read(controls[i]);
+    }
+    for (int i = 0; i < 32; i++) {
+      state[33 + controls.length + i] = hart.floatingPointRegister(i);
     }
     return state;
   }

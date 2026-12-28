@@ -36,6 +36,7 @@ final class MachineFields {
           "Hart.attentionNeeded",
           "Hart.listener",
           "PageTableWalker.leafLevel",
+          "SoftFloat.raised",
           "Machine.interrupted");
 
   /** Derived from the content of RAM, or only informing listeners. */
