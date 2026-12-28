@@ -2,11 +2,11 @@
 
 A RISC-V system emulator written from scratch in Java: a 64-bit CPU with privilege levels, virtual memory, interrupts and devices, complete enough to boot the real Linux kernel to a shell prompt, inside a Java program.
 
-**Status**: milestones M0 to M9, the JIT compiler (S1) and snapshots (S2) are implemented. S3 to S5 are not started.
+**Status**: milestones M0 to M9, the JIT compiler (S1), snapshots (S2) and floating point (S3) are implemented, and Ubuntu boots. S4 and S5 are not started.
 
 ## Quick start
 
-You need JDK 25, Maven, Docker and about 10 GB of free disk space. The first command builds the test programs, Spike and the Linux image, which takes a while.
+You need JDK 25, Maven, Docker and about 20 GB of free disk space. The first command builds the test programs, Spike and the Linux image, and downloads Ubuntu, which takes a while.
 
 ```sh
 scripts/fixtures.sh
@@ -17,6 +17,16 @@ mvn verify -Pboot
 `./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--memory`, `--append` and `--trace`.
 
 `mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. It needs `dtc` on the host, from the package `device-tree-compiler`. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
+
+## Ubuntu
+
+```sh
+./ubuntu
+```
+
+This boots Ubuntu Server 24.04 for RISC-V with the kernel, initial RAM disk and disk image that Canonical publishes, unmodified. Log in as `ubuntu` with the password `ymir`. The prompt takes four to five minutes to appear, and logging in another one. Leave with `sudo poweroff`, so that the file systems are unmounted. The guest works on a copy, `fixtures/ubuntu/disk.img`; delete it to start again. It has no network.
+
+`UbuntuTest` boots the same image to a root shell without the slower services, compares a floating-point calculation in Python with the same one in Java, and powers off.
 
 ## Saving and restoring
 
@@ -47,7 +57,7 @@ $ ./ymir --debug --deterministic
 (ymir) continue 100000000
 ```
 
-Addresses are numbers or kernel symbols. `memory` reads through the current page tables and `physical` does not. `help` lists all commands. The guest's keyboard is the `type` command, since the terminal belongs to the debugger. `continue` without a number runs until a breakpoint or until the guest stops the machine.
+Addresses are numbers or kernel symbols. `memory` reads through the current page tables and `physical` does not. `floating` shows the floating-point registers. `help` lists all commands. The guest's keyboard is the `type` command, since the terminal belongs to the debugger. `continue` without a number runs until a breakpoint or until the guest stops the machine.
 
 With `--deterministic`, time follows executed instructions, so every run is identical and stopping at a breakpoint does not make the guest's timers expire.
 
@@ -55,8 +65,8 @@ With `--deterministic`, time follows executed instructions, so every run is iden
 
 | | Reference interpreter | Fast interpreter | JIT compiler |
 |---|---|---|---|
-| Instructions per second | 37 million | 111 million | 216 million |
-| Time to the shell prompt | 0.86 s | 0.33 s | 0.39 s |
+| Instructions per second | 40 million | 104 million | 229 million |
+| Time to the shell prompt | 0.89 s | 0.37 s | 0.37 s |
 
 These are medians of three runs of `scripts/benchmark.sh`: a mix of `dd`, `md5sum`, shell loops and directory listings, after a boot from the virtio disk in the deterministic clock mode. In a new JVM the first boot takes about 1.2 s, most of it for compiling Ymir itself. Runs differ by about 10 percent. The compiler gains little in a short boot, and most in long loops: a loop of plain arithmetic reaches several billion instructions per second, and one that mostly calls functions or accesses memory about 500 million.
 
@@ -72,11 +82,11 @@ The guest cannot tell the difference. Compiled code counts instructions exactly 
 
 ## Scope
 
-- One machine: a single RV64IMAC hart with M, S and U modes and Sv39, following the memory map of QEMU's `virt` machine.
+- One machine: a single RV64IMAFDC (RV64GC) hart with M, S and U modes and Sv39, following the memory map of QEMU's `virt` machine.
 - Devices: CLINT, PLIC, 16550 UART and a virtio-mmio block device.
-- Software: OpenSBI, Linux and a BusyBox root filesystem, built from pinned sources for the soft-float `lp64` ABI.
+- Software: OpenSBI, Linux and a BusyBox root filesystem, built from pinned sources for the soft-float `lp64` ABI. Also Ubuntu Server 24.04, which uses floating point everywhere.
 - Java 25, Maven, zero runtime dependencies.
-- Not in v1: floating point, several cores, networking, graphics, sound, USB.
+- Not included: several cores, networking, graphics, sound, USB.
 
 ## Milestones
 
@@ -230,7 +240,7 @@ Independent of each other, in suggested order:
 |---|---|---|
 | S1 | JIT with the Class-File API (**done**) | Same traces as the interpreter, with a measured speed-up |
 | S2 | Save and restore (**done**) | A restored machine continues with an identical trace |
-| S3 | F and D extensions | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
+| S3 | F and D extensions (**done**) | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
 | S4 | virtio-net with user-mode networking | The guest downloads a file |
 | S5 | Several harts | Multi-core Linux boots and lists every hart |
 
@@ -242,7 +252,9 @@ Independent of each other, in suggested order:
 | Trace comparison is ready by M2, before privilege and paging | It turns later boot problems into a diff |
 | Accessed and dirty bits: raise a page fault, do not update them in hardware | The specification allows it, Linux handles it, and the walk stays read-only. The pinned Spike does the same |
 | Small scripts build the images instead of Buildroot | Everything comes from GitHub and the Ubuntu archive at pinned versions, and the root filesystem is only BusyBox on musl |
-| `mstatus.FS` is writable although there is no floating point | The specification allows it, and Spike does the same, so traces stay comparable |
+| Floating point is calculated with integers | Java only rounds to nearest and does not report the exception flags. The host's own arithmetic is used only when neither can make a difference |
+| Ubuntu is downloaded, not built | The goal is to run what a distribution publishes. Release and checksums are pinned |
+| The TLB index mixes in higher address bits | Otherwise two busy pages 1 MiB apart replace each other all the time, and the speed depends on where the kernel's data happens to be |
 | Two interpreters: a plain reference one and a fast one | The fast one handles only common instructions and hands the rest over. Tests compare the state of both, during a whole Linux boot too. Tracing uses the reference one |
 | Compiled code calls a method for every memory access instead of inlining it | Inlined memory segment accesses make loops faster, but take HotSpot so long to compile that Linux ran slower overall |
 | Any write to a page of RAM drops its decoded instructions | Cached instructions can never be stale, so `fence.i` has nothing to do |

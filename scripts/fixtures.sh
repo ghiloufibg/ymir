@@ -1,11 +1,11 @@
 #!/bin/sh
 # Builds all test fixtures into fixtures/ using a container: riscv-tests, Spike, the architecture
-# tests, and the Linux boot images. Pass script names to build only some of them, for example:
+# tests, the Linux boot images and Ubuntu. Pass script names to build only some of them, for example:
 #   scripts/fixtures.sh build-riscv-tests.sh
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 docker build -t ymir-toolchain - < "$root/scripts/Dockerfile"
-[ $# -gt 0 ] || set -- build-riscv-tests.sh build-spike.sh build-arch-tests.sh build-linux.sh
+[ $# -gt 0 ] || set -- build-riscv-tests.sh build-spike.sh build-arch-tests.sh build-linux.sh build-ubuntu.sh
 for script in "$@"; do
   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:$root" -w "$root" \
     ymir-toolchain sh "scripts/$script"

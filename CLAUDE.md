@@ -1,6 +1,6 @@
 # Ymir
 
-A RISC-V (RV64IMAC) system emulator in Java 25 that boots Linux to a shell. The design and the milestones are in `README.md`.
+A RISC-V (RV64IMAFDC) system emulator in Java 25 that boots Linux to a shell. The design and the milestones are in `README.md`.
 
 ## Commit messages
 
@@ -11,7 +11,7 @@ A RISC-V (RV64IMAC) system emulator in Java 25 that boots Linux to a shell. The 
 
 ## Workflow
 
-- M0 to M9, S1 and S2 are done. S3 comes next.
+- M0 to M9 and S1 to S3 are done. S4 comes next.
 - Work on one milestone at a time, in order. A milestone is done only when every exit criterion in `README.md` passes.
 - Implement one section of the specification per session, then check the code against its text.
 - **Leave these for the author to write by hand**, unless explicitly asked: the test harness, the Spike trace comparison, and the Sv39 page table walk. Review and explain them, but do not write them.

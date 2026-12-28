@@ -12,16 +12,29 @@ import java.util.Optional;
 /** Talks to a guest through its serial console, in deterministic time. */
 final class GuestSession implements AutoCloseable {
   private static final long CYCLES_BETWEEN_CHECKS = 100_000;
-  private static final long MAX_CYCLES = 2_000_000_000L;
+  private static final long DEFAULT_MAX_CYCLES = 2_000_000_000L;
 
   private final StringBuilder output = new StringBuilder();
   private final Machine machine;
+  private final long maxCycles;
   private int read;
 
   GuestSession(
       final MachineConfiguration configuration,
       final Optional<BlockStorage> disk,
       final BootImages images) {
+    this(configuration, disk, images, DEFAULT_MAX_CYCLES);
+  }
+
+  /**
+   * @param maxCycles how long to wait for anything
+   */
+  GuestSession(
+      final MachineConfiguration configuration,
+      final Optional<BlockStorage> disk,
+      final BootImages images,
+      final long maxCycles) {
+    this.maxCycles = maxCycles;
     machine = new Machine(configuration, value -> output.append((char) value), disk);
     BootLoader.load(machine, configuration, images);
   }
@@ -36,7 +49,7 @@ final class GuestSession implements AutoCloseable {
 
   /** Runs until the text appears, and returns what was printed before it since the last call. */
   String expect(final String text) {
-    final long limit = machine.hart().control().cycles() + MAX_CYCLES;
+    final long limit = machine.hart().control().cycles() + maxCycles;
     int found = output.indexOf(text, read);
     while (found < 0) {
       final StopReason reason = machine.run(CYCLES_BETWEEN_CHECKS);
@@ -66,7 +79,7 @@ final class GuestSession implements AutoCloseable {
   }
 
   StopReason runUntilStopped() {
-    return machine.run(MAX_CYCLES);
+    return machine.run(maxCycles);
   }
 
   private long cycles() {

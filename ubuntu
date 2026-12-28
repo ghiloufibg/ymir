@@ -1,0 +1,14 @@
+#!/bin/sh
+# Boots the Ubuntu image downloaded by scripts/fixtures.sh to a login prompt: user "ubuntu",
+# password "ymir". Extra options go to Ymir, see ./ymir --help.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+images=$root/fixtures/ubuntu
+[ -f "$images/root.img" ] || { echo "Run scripts/fixtures.sh first." >&2; exit 1; }
+disk=$images/disk.img # A copy, so that the tests keep a clean image.
+[ -f "$disk" ] || cp --sparse=always "$images/root.img" "$disk"
+# There is no network to wait for, and compiling the AppArmor profiles would take a minute.
+exec "$root/ymir" --kernel "$images/Image" --initrd "$images/initrd" --disk "$disk" --memory 1024 \
+  --append "console=ttyS0 root=LABEL=cloudimg-rootfs rw apparmor=0 \
+systemd.mask=systemd-networkd-wait-online.service systemd.mask=snapd.seeded.service \
+ds=None cc: {password: ymir, chpasswd: {expire: false}} end_cc" "$@"
