@@ -81,7 +81,7 @@ record Options(
     }
     return new Options(
         new BootImages(firmware, kernel, Optional.ofNullable(initrd), commandLine),
-        new MachineConfiguration(memory, clock, true),
+        new MachineConfiguration(memory, clock, true, true),
         Optional.ofNullable(disk),
         debug,
         Optional.ofNullable(symbols),

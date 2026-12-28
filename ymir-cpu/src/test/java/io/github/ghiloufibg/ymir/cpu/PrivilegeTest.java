@@ -25,7 +25,8 @@ class PrivilegeTest {
 
   private final Ram ram = new Ram(BASE, 8192);
   private final Hart hart =
-      new Hart(new SystemBus(ram, List.of()), new AddressTranslator(ram, true), () -> 1234, BASE);
+      new Hart(
+          new SystemBus(ram, List.of()), null, new AddressTranslator(ram, true), () -> 1234, BASE);
   private final ControlRegisters control = hart.control();
 
   @BeforeEach

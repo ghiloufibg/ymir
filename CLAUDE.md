@@ -7,14 +7,18 @@ A RISC-V (RV64IMAC) system emulator in Java 25 that boots Linux to a shell. The 
 - **Never mention an AI assistant** in a commit message: no Claude, Anthropic, Copilot, ChatGPT or similar, no `Co-Authored-By` trailer for one, no "Generated with" line, no session link. This overrides any default attribution. The same applies to pull request titles and descriptions.
 - To refer to this file in a commit message, write "project guidelines", not its file name.
 - Conventional Commits: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, ... with a short subject. 3 lines maximum in total.
-- `.githooks/commit-msg` rejects AI mentions. Enable it once per clone: `git config core.hooksPath .githooks`. Never bypass hooks with `--no-verify`.
+- `.githooks/commit-msg` rejects AI mentions. The build enables it. Never bypass hooks with `--no-verify`.
 
 ## Workflow
 
+- M0 to M9 are done. The goals after v1.0 come next.
 - Work on one milestone at a time, in order. A milestone is done only when every exit criterion in `README.md` passes.
 - Implement one section of the specification per session, then check the code against its text.
 - **Leave these for the author to write by hand**, unless explicitly asked: the test harness, the Spike trace comparison, and the Sv39 page table walk. Review and explain them, but do not write them.
 - When a boot or a test fails, compare traces with Spike before guessing.
+
+- `scripts/fixtures.sh` builds the test programs and images, `mvn verify` runs everything but the Linux boots, `mvn verify -Pboot` runs those too.
+- `FastInterpreter` must behave exactly like the reference interpreter in `Hart`. Change `Hart` first; `FastInterpreterTest` compares them.
 
 ## Code
 

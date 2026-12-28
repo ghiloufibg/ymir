@@ -23,6 +23,7 @@ public final class Ram implements PhysicalMemory, AutoCloseable {
   private final long base;
   private final Arena arena;
   private final MemorySegment segment;
+  private final DecodedPages decodedPages;
 
   public Ram(final long base, final long size) {
     if (size <= 0 || size % PAGE_SIZE != 0) {
@@ -32,10 +33,16 @@ public final class Ram implements PhysicalMemory, AutoCloseable {
     this.base = base;
     this.arena = Arena.ofShared();
     this.segment = arena.allocate(size, PAGE_SIZE);
+    this.decodedPages = new DecodedPages(size);
   }
 
+  /** Direct access, for reads, and for writes that also tell {@link #decodedPages()}. */
   public MemorySegment segment() {
     return segment;
+  }
+
+  public DecodedPages decodedPages() {
+    return decodedPages;
   }
 
   @Override
@@ -63,6 +70,7 @@ public final class Ram implements PhysicalMemory, AutoCloseable {
   @Override
   public void write(final long address, final int size, final long value) {
     final long offset = address - base;
+    decodedPages.written(offset, size);
     switch (size) {
       case 1 -> segment.set(BYTE, offset, (byte) value);
       case 2 -> segment.set(SHORT, offset, (short) value);
@@ -78,7 +86,10 @@ public final class Ram implements PhysicalMemory, AutoCloseable {
 
   @Override
   public void writeBytes(final long address, final ByteBuffer source) {
-    segment.asSlice(address - base, source.remaining()).asByteBuffer().put(source);
+    if (source.hasRemaining()) {
+      decodedPages.written(address - base, source.remaining());
+      segment.asSlice(address - base, source.remaining()).asByteBuffer().put(source);
+    }
   }
 
   @Override

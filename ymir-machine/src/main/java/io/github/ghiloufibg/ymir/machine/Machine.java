@@ -68,6 +68,7 @@ public final class Machine implements AutoCloseable {
     hart =
         new Hart(
             bus,
+            configuration.fast() ? ram : null,
             new AddressTranslator(ram, configuration.tlbEnabled()),
             clint::time,
             MemoryMap.RAM_BASE);

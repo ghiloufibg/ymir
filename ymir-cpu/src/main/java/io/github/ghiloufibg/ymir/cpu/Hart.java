@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.cpu;
 
 import io.github.ghiloufibg.ymir.core.Bus;
+import io.github.ghiloufibg.ymir.memory.Ram;
 import io.github.ghiloufibg.ymir.mmu.Access;
 import io.github.ghiloufibg.ymir.mmu.AddressTranslator;
 import java.util.function.LongSupplier;
@@ -21,6 +22,9 @@ public final class Hart {
   private final long[] registers = new long[Instruction.DISCARD + 1];
   private final MemoryAccess access = new MemoryAccess();
 
+  /** Null if disabled. */
+  private final FastInterpreter fastInterpreter;
+
   private long pc;
   private long nextPc;
   private int raw;
@@ -31,8 +35,12 @@ public final class Hart {
   private boolean attentionNeeded;
   private ExecutionListener listener;
 
+  /**
+   * @param fastMemory the RAM behind the bus, or null to use only the reference interpreter
+   */
   public Hart(
       final Bus bus,
+      final Ram fastMemory,
       final AddressTranslator translator,
       final LongSupplier time,
       final long resetAddress) {
@@ -40,6 +48,8 @@ public final class Hart {
     this.translator = translator;
     this.control = new ControlRegisters(translator, time);
     this.pc = resetAddress;
+    this.fastInterpreter =
+        fastMemory == null ? null : new FastInterpreter(this, registers, fastMemory);
   }
 
   public ControlRegisters control() {
@@ -85,9 +95,17 @@ public final class Hart {
     attentionNeeded = true;
   }
 
+  boolean needsAttention() {
+    return attentionNeeded;
+  }
+
   /** Runs until the cycle count reaches the limit, or a device or WFI needs the machine. */
   public void run(final long cycleLimit) {
     attentionNeeded = false;
+    if (fastInterpreter != null && listener == null) {
+      fastInterpreter.run(cycleLimit);
+      return;
+    }
     while (!attentionNeeded && control.cycles() < cycleLimit) {
       step();
     }
