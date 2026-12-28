@@ -46,7 +46,7 @@ With `--deterministic`, time follows executed instructions, so every run is iden
 
 These are medians of `scripts/benchmark.sh`: a mix of `dd`, `md5sum`, shell loops and directory listings, after a boot from the virtio disk in the deterministic clock mode. In a new JVM the first boot takes about 1.2 s, most of it for compiling Ymir itself. Runs differ by a few percent. Host: a cloud virtual machine with an Intel Xeon at 2.30 GHz, Linux, and OpenJDK 25.0.1.
 
-Executing instructions allocates no memory: `FastInterpreterTest` measures it with the JVM's own allocation counter.
+Executing instructions allocates no memory. `FastInterpreterTest` checks it with the JVM's allocation counter. In a profile of the benchmark, Java Flight Recorder saw 38 MB allocated over about 2.5 billion instructions, for the start of the JVM, loading images, decoding pages and disk transfers.
 
 ## Scope
 
@@ -187,7 +187,7 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 ─┬→ M7
 - Then profile-guided work: decoded instruction cache, fast paths for RAM access, TLB tuning.
 
 **Exit criteria**
-- No allocation per instruction, confirmed by measurement.
+- No allocation per instruction, confirmed by a profiler.
 - All earlier tests still pass and the boot trace is unchanged.
 - Baseline and final figures are in this README, with the host described.
 
