@@ -2,7 +2,7 @@
 
 A RISC-V system emulator written from scratch in Java: a 64-bit CPU with privilege levels, virtual memory, interrupts and devices, complete enough to boot the real Linux kernel to a shell prompt, inside a Java program.
 
-**Status**: milestones M0 to M9, the JIT compiler (S1), snapshots (S2), floating point (S3) and networking (S4) are implemented, and Ubuntu boots. S5 is not started.
+**Status**: milestones M0 to M9, the JIT compiler (S1), snapshots (S2), floating point (S3), networking (S4) and several harts (S5) are implemented, and Ubuntu boots.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ mvn verify -Pboot
 ./ymir
 ```
 
-`./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--network`, `--memory`, `--append` and `--trace`.
+`./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--network`, `--harts`, `--memory`, `--append` and `--trace`.
 
 `mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. It needs `dtc` on the host, from the package `device-tree-compiler`. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
 
@@ -47,6 +47,19 @@ The guest can reach everything that the host can, local services and the local n
 
 `NetworkBootTest` lets Linux download and upload files, also over a cable that loses 2 percent of the frames, and `TcpTest` checks the TCP implementation segment by segment.
 
+## Several harts
+
+```sh
+./ymir --harts 4
+~ # cat /proc/cpuinfo
+```
+
+A hart is what RISC-V calls a core. Linux starts all of them, up to 8, and spreads its work over them. They take turns on a single thread of the host, 10,000 instructions at a time, so the guest **does not get faster**: several harts are for running and debugging multi-core software. In return, runs stay repeatable: with `--deterministic`, two boots with four harts execute the same instructions in the same order.
+
+A turn ends early when the hart goes to sleep, executes `pause` as spinlocks do, or interrupts another hart. The debugger's `hart` command lists the harts and chooses the one to look at. `step` executes one instruction of the hart whose turn it is. Traces name the hart in every line.
+
+`HartsTest` checks the turns, the interrupts between harts and that atomic operations stay atomic, and compares the engines with random programs that disturb each other. `BootTest` boots Linux with 2, 4 and 8 harts, finds each one in `/proc/cpuinfo` and checks that all of them take part in the work.
+
 ## Saving and restoring
 
 Ctrl-A s saves the whole machine to `ymir.snapshot`, or to the file given with `--snapshot`, and the guest goes on. The debugger's `save FILE` does the same.
@@ -55,7 +68,7 @@ Ctrl-A s saves the whole machine to `ymir.snapshot`, or to the file given with `
 ./ymir --restore ymir.snapshot --disk restored.ext4
 ```
 
-The restored guest continues with the next instruction. The snapshot includes the disk: `--disk` names a file to create from it, or an image that has not changed since. Ymir refuses an image that has changed, since a running guest with another disk than it remembers would destroy its file system. Memory size, clock mode and whether there is a network come from the snapshot, but any engine can continue it. With `--debug`, the debugger starts at the saved moment.
+The restored guest continues with the next instruction. The snapshot includes the disk: `--disk` names a file to create from it, or an image that has not changed since. Ymir refuses an image that has changed, since a running guest with another disk than it remembers would destroy its file system. Memory size, number of harts, clock mode and whether there is a network come from the snapshot, but any engine can continue it. With `--debug`, the debugger starts at the saved moment.
 
 A snapshot holds everything in the guest's memory, passwords included, so Ymir makes the file readable only by its owner. Other versions of Ymir may refuse it.
 
@@ -101,11 +114,11 @@ The guest cannot tell the difference. Compiled code counts instructions exactly 
 
 ## Scope
 
-- One machine: a single RV64IMAFDC (RV64GC) hart with M, S and U modes and Sv39, following the memory map of QEMU's `virt` machine.
+- One machine: 1 to 8 RV64IMAFDC (RV64GC) harts with M, S and U modes and Sv39, following the memory map of QEMU's `virt` machine.
 - Devices: CLINT, PLIC, 16550 UART, and virtio-mmio block and network devices.
 - Software: OpenSBI, Linux and a BusyBox root filesystem, built from pinned sources for the soft-float `lp64` ABI. Also Ubuntu Server 24.04, which uses floating point everywhere.
 - Java 25, Maven, zero runtime dependencies.
-- Not included: several cores, graphics, sound, USB.
+- Not included: harts running in parallel on several host cores, graphics, sound, USB.
 
 ## Milestones
 
@@ -261,7 +274,7 @@ Independent of each other, in suggested order:
 | S2 | Save and restore (**done**) | A restored machine continues with an identical trace |
 | S3 | F and D extensions (**done**) | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
 | S4 | virtio-net with user-mode networking (**done**) | The guest downloads a file |
-| S5 | Several harts | Multi-core Linux boots and lists every hart |
+| S5 | Several harts (**done**) | Multi-core Linux boots and lists every hart |
 
 ## Design decisions
 
@@ -308,3 +321,6 @@ Independent of each other, in suggested order:
 The build enables the Git hooks: `commit-msg` checks the message and `pre-commit` runs `mvn verify`.
 
 Commit messages follow Conventional Commits, take 3 lines at most, and never mention an AI assistant.
+| Harts take turns on one thread instead of running in parallel | Runs stay repeatable, so traces, the debugger and snapshots work as with one hart, and the machine's state needs no locks |
+| Who runs next is part of the machine's state, counted in instructions | The turns are the same with every engine, step by step, and after restoring a snapshot |
+| A hart that loses its turn also loses its `lr` reservation | Another hart may write to the address meanwhile. The specification lets `sc` fail without a reason, and a turn is much longer than such a loop |
