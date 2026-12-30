@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Every mutable field of a machine, found by reflection, so that a field added later is covered
@@ -49,15 +50,17 @@ final class MachineFields {
 
   private MachineFields() {}
 
-  /** Every value, named after its class and field. */
+  /** Every value, named after its class and field, and numbered if there are several. */
   static Map<String, Object> read(final Machine machine) {
     final Map<String, Object> values = new TreeMap<>();
     walk(
         machine,
         (name, owner, field) -> {
-          if (values.put(name, copy(field.get(owner))) != null) {
-            throw new AssertionError("Two objects have a field " + name);
+          String unique = name;
+          for (int i = 2; values.containsKey(unique); i++) {
+            unique = name + " of object " + i;
           }
+          values.put(unique, copy(field.get(owner)));
         });
     // The slot after x31 absorbs writes to x0. Nothing reads it, and compiled code leaves it alone.
     values.computeIfPresent("Hart.registers", (name, all) -> ((List<?>) all).subList(0, 32));
@@ -129,7 +132,7 @@ final class MachineFields {
     if (!seen.add(object)) {
       return;
     }
-    for (final Field field : object.getClass().getDeclaredFields()) {
+    for (final Field field : fields(object.getClass())) {
       final String name = object.getClass().getSimpleName() + "." + field.getName();
       if (Modifier.isStatic(field.getModifiers()) || SCRATCH.contains(name)) {
         continue;
@@ -151,6 +154,12 @@ final class MachineFields {
         throw new AssertionError(e);
       }
     }
+  }
+
+  private static List<Field> fields(final Class<?> type) {
+    return Stream.<Class<?>>iterate(type, Objects::nonNull, Class::getSuperclass)
+        .flatMap(declaring -> Stream.of(declaring.getDeclaredFields()))
+        .toList();
   }
 
   private static boolean isPrimitiveArray(final Object value) {

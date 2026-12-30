@@ -10,11 +10,13 @@ public final class MemoryMap {
   public static final long PLIC_SIZE = 0x60_0000L;
   public static final long UART_BASE = 0x1000_0000L;
   public static final long UART_SIZE = 0x100L;
-  public static final long VIRTIO_BASE = 0x1000_1000L;
+  public static final long DISK_BASE = 0x1000_1000L;
+  public static final long NETWORK_BASE = 0x1000_2000L;
   public static final long VIRTIO_SIZE = 0x1000L;
   public static final long RAM_BASE = 0x8000_0000L;
 
-  public static final int VIRTIO_IRQ = 1;
+  public static final int DISK_IRQ = 1;
+  public static final int NETWORK_IRQ = 2;
   public static final int UART_IRQ = 10;
 
   public static final long TIMEBASE_FREQUENCY = 10_000_000L;

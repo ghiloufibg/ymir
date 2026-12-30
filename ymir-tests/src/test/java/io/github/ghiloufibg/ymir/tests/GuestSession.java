@@ -1,6 +1,7 @@
 package io.github.ghiloufibg.ymir.tests;
 
 import io.github.ghiloufibg.ymir.devices.BlockStorage;
+import io.github.ghiloufibg.ymir.devices.NetworkLink;
 import io.github.ghiloufibg.ymir.machine.BootImages;
 import io.github.ghiloufibg.ymir.machine.BootLoader;
 import io.github.ghiloufibg.ymir.machine.Machine;
@@ -9,7 +10,7 @@ import io.github.ghiloufibg.ymir.machine.StopReason;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
-/** Talks to a guest through its serial console, in deterministic time. */
+/** Talks to a guest through its serial console. */
 final class GuestSession implements AutoCloseable {
   private static final long CYCLES_BETWEEN_CHECKS = 100_000;
   private static final long DEFAULT_MAX_CYCLES = 2_000_000_000L;
@@ -17,6 +18,7 @@ final class GuestSession implements AutoCloseable {
   private final StringBuilder output = new StringBuilder();
   private final Machine machine;
   private final long maxCycles;
+  private final boolean wakesOnOutput;
   private int read;
 
   GuestSession(
@@ -34,9 +36,27 @@ final class GuestSession implements AutoCloseable {
       final Optional<BlockStorage> disk,
       final BootImages images,
       final long maxCycles) {
+    this(configuration, disk, Optional.empty(), images, maxCycles);
+  }
+
+  /** With a network, time is the host's. The guest can then sleep, which takes no cycles. */
+  GuestSession(
+      final MachineConfiguration configuration,
+      final Optional<BlockStorage> disk,
+      final Optional<NetworkLink> network,
+      final BootImages images,
+      final long maxCycles) {
     this.maxCycles = maxCycles;
-    machine = new Machine(configuration, value -> output.append((char) value), disk);
+    this.wakesOnOutput = network.isPresent();
+    machine = new Machine(configuration, this::print, disk, network);
     BootLoader.load(machine, configuration, images);
+  }
+
+  private void print(final int value) {
+    output.append((char) value);
+    if (wakesOnOutput) {
+      machine().interrupt();
+    }
   }
 
   Machine machine() {
@@ -54,7 +74,7 @@ final class GuestSession implements AutoCloseable {
     while (found < 0) {
       final StopReason reason = machine.run(CYCLES_BETWEEN_CHECKS);
       found = output.indexOf(text, read);
-      if (found < 0 && (reason != StopReason.CYCLE_LIMIT || cycles() > limit)) {
+      if (found < 0 && (!mayGoOn(reason) || cycles() > limit)) {
         throw new AssertionError(
             "The guest stopped (%s) or timed out before printing \"%s\". Console:%n%s"
                 .formatted(reason, text, output));
@@ -63,6 +83,10 @@ final class GuestSession implements AutoCloseable {
     final String before = output.substring(read, found);
     read = found + text.length();
     return before;
+  }
+
+  private static boolean mayGoOn(final StopReason reason) {
+    return reason == StopReason.CYCLE_LIMIT || reason == StopReason.INTERRUPTED;
   }
 
   /** Types a command and returns its output, which ends with the next prompt. */

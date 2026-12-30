@@ -7,8 +7,12 @@ images=$root/fixtures/ubuntu
 [ -f "$images/root.img" ] || { echo "Run scripts/fixtures.sh first." >&2; exit 1; }
 disk=$images/disk.img # A copy, so that the tests keep a clean image.
 [ -f "$disk" ] || cp --sparse=always "$images/root.img" "$disk"
-# There is no network to wait for, and compiling the AppArmor profiles would take a minute.
+# Left out are services that take long, wait for the network, or hold back the login prompt.
+# Devices may take longer than the usual 90 s to appear, or there would be no login prompt at all.
 exec "$root/ymir" --kernel "$images/Image" --initrd "$images/initrd" --disk "$disk" --memory 1024 \
+  --network \
   --append "console=ttyS0 root=LABEL=cloudimg-rootfs rw apparmor=0 \
 systemd.mask=systemd-networkd-wait-online.service systemd.mask=snapd.seeded.service \
+systemd.mask=pollinate.service systemd.mask=update-notifier-download.service \
+systemd.mask=plymouth-quit-wait.service systemd.default_device_timeout_sec=900 \
 ds=None cc: {password: ymir, chpasswd: {expire: false}} end_cc" "$@"

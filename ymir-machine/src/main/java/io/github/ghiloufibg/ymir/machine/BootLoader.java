@@ -51,6 +51,7 @@ public final class BootLoader {
             MachineTree.build(
                 ram.size(),
                 machine.hasDisk(),
+                machine.hasNetwork(),
                 images.commandLine(),
                 initrd,
                 seed(configuration.clockMode())));

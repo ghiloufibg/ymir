@@ -8,9 +8,11 @@ import io.github.ghiloufibg.ymir.cpu.Trap;
 import io.github.ghiloufibg.ymir.devices.BlockStorage;
 import io.github.ghiloufibg.ymir.devices.Clint;
 import io.github.ghiloufibg.ymir.devices.Finisher;
+import io.github.ghiloufibg.ymir.devices.NetworkLink;
 import io.github.ghiloufibg.ymir.devices.Plic;
 import io.github.ghiloufibg.ymir.devices.Uart;
 import io.github.ghiloufibg.ymir.devices.VirtioBlock;
+import io.github.ghiloufibg.ymir.devices.VirtioNetwork;
 import io.github.ghiloufibg.ymir.memory.Ram;
 import io.github.ghiloufibg.ymir.memory.SystemBus;
 import io.github.ghiloufibg.ymir.memory.SystemBus.Mapping;
@@ -39,6 +41,8 @@ public final class Machine implements AutoCloseable {
   private final ClockMode clockMode;
   private final Optional<BlockStorage> disk;
   private final Optional<VirtioBlock> diskDevice;
+  private final Optional<NetworkLink> network;
+  private final Optional<VirtioNetwork> networkDevice;
   private final Finisher finisher = new Finisher();
   private volatile Thread runner;
   private volatile boolean interrupted;
@@ -51,7 +55,21 @@ public final class Machine implements AutoCloseable {
       final MachineConfiguration configuration,
       final IntConsumer console,
       final Optional<BlockStorage> disk) {
+    this(configuration, console, disk, Optional.empty());
+  }
+
+  /**
+   * @param console receives the bytes the guest prints
+   * @param disk the caller keeps ownership of it
+   * @param network closed together with the machine
+   */
+  public Machine(
+      final MachineConfiguration configuration,
+      final IntConsumer console,
+      final Optional<BlockStorage> disk,
+      final Optional<NetworkLink> network) {
     this.disk = disk;
+    this.network = network;
     clockMode = configuration.clockMode();
     ram = new Ram(MemoryMap.RAM_BASE, configuration.ramSize());
     clock = Clock.of(configuration.clockMode(), this::cycles);
@@ -66,10 +84,17 @@ public final class Machine implements AutoCloseable {
     mappings.add(new Mapping("plic", MemoryMap.PLIC_BASE, MemoryMap.PLIC_SIZE, plic));
     mappings.add(new Mapping("uart", MemoryMap.UART_BASE, MemoryMap.UART_SIZE, uart));
     diskDevice =
-        disk.map(storage -> new VirtioBlock(storage, ram, plic.source(MemoryMap.VIRTIO_IRQ)));
+        disk.map(storage -> new VirtioBlock(storage, ram, plic.source(MemoryMap.DISK_IRQ)));
     diskDevice
-        .map(device -> new Mapping("virtio", MemoryMap.VIRTIO_BASE, MemoryMap.VIRTIO_SIZE, device))
+        .map(device -> new Mapping("disk", MemoryMap.DISK_BASE, MemoryMap.VIRTIO_SIZE, device))
         .ifPresent(mappings::add);
+    networkDevice =
+        network.map(link -> new VirtioNetwork(link, ram, plic.source(MemoryMap.NETWORK_IRQ)));
+    networkDevice
+        .map(
+            device -> new Mapping("network", MemoryMap.NETWORK_BASE, MemoryMap.VIRTIO_SIZE, device))
+        .ifPresent(mappings::add);
+    network.ifPresent(link -> link.onArrival(() -> LockSupport.unpark(runner)));
     bus = new SystemBus(ram, mappings);
     hart =
         new Hart(
@@ -112,6 +137,10 @@ public final class Machine implements AutoCloseable {
     return disk;
   }
 
+  boolean hasNetwork() {
+    return network.isPresent();
+  }
+
   ClockMode clockMode() {
     return clockMode;
   }
@@ -128,6 +157,7 @@ public final class Machine implements AutoCloseable {
     plic.transfer(state);
     uart.transfer(state);
     diskDevice.ifPresent(device -> device.transfer(state));
+    networkDevice.ifPresent(device -> device.transfer(state));
   }
 
   /** The failure code, once {@link #run} has returned {@link StopReason#FAILURE}. */
@@ -190,6 +220,7 @@ public final class Machine implements AutoCloseable {
   private boolean prepare() {
     uart.update();
     clint.update();
+    networkDevice.ifPresent(VirtioNetwork::update);
     if (!hart.isWaiting()) {
       return true;
     }
@@ -219,6 +250,7 @@ public final class Machine implements AutoCloseable {
 
   @Override
   public void close() {
+    network.ifPresent(NetworkLink::close);
     ram.close();
   }
 }

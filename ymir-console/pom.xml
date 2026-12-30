@@ -31,6 +31,11 @@
       <artifactId>ymir-debugger</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.github.ghiloufibg.ymir</groupId>
+      <artifactId>ymir-network</artifactId>
+      <version>${project.version}</version>
+    </dependency>
   </dependencies>
 
   <build>

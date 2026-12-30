@@ -14,6 +14,7 @@
     <module>ymir-mmu</module>
     <module>ymir-cpu</module>
     <module>ymir-devices</module>
+    <module>ymir-network</module>
     <module>ymir-fdt</module>
     <module>ymir-machine</module>
     <module>ymir-debugger</module>

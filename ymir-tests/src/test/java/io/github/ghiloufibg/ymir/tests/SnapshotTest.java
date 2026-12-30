@@ -52,6 +52,10 @@ class SnapshotTest {
     return new Machine(configuration, value -> {}, Optional.ofNullable(storage));
   }
 
+  private static Machine machineWithNetwork(final BlockStorage storage) {
+    return new Machine(SMALL, value -> {}, Optional.of(storage), Optional.of(new UnpluggedCable()));
+  }
+
   private void saveWithDisk() {
     try (BlockStorage storage = FileBlockStorage.open(disk);
         Machine machine = machine(SMALL, storage)) {
@@ -82,7 +86,7 @@ class SnapshotTest {
   void every_field_is_restored() {
     final Map<String, Object> saved;
     try (BlockStorage storage = FileBlockStorage.open(disk);
-        Machine machine = machine(SMALL, storage)) {
+        Machine machine = machineWithNetwork(storage)) {
       MachineFields.scramble(machine, new Random(1));
       saved = MachineFields.read(machine);
       SnapshotWriter.save(machine, snapshot);
@@ -92,7 +96,13 @@ class SnapshotTest {
 
     try (SnapshotReader reader = SnapshotReader.open(snapshot);
         BlockStorage storage = reader.openDisk(disk);
-        Machine machine = reader.restore(Engine.REFERENCE, value -> {}, Optional.of(storage))) {
+        Machine machine =
+            reader.restore(
+                Engine.REFERENCE,
+                value -> {},
+                Optional.of(storage),
+                Optional.of(new UnpluggedCable()))) {
+      assertThat(reader.hasNetwork()).isTrue();
       assertThat(MachineFields.differences(MachineFields.read(machine), saved)).isEmpty();
     }
     assertThat(saved)
@@ -100,6 +110,9 @@ class SnapshotTest {
             "Hart.pc",
             "Plic.claimed",
             "VirtQueue.nextUsed",
+            "VirtQueue.nextUsed of object 3",
+            "VirtioBlock.status",
+            "VirtioNetwork.status",
             "Tlb.tags",
             "Deterministic.skippedCycles")
         .hasSizeGreaterThan(60);
@@ -129,6 +142,21 @@ class SnapshotTest {
     try (Machine restored = restoreWithoutDisk()) {
       final long minute = 600_000_000L;
       assertThat(restored.bus().read(0x0200_BFF8L, 8)).isBetween(1L << 40, (1L << 40) + minute);
+    }
+  }
+
+  @Test
+  void a_network_card_must_match_the_snapshot() {
+    saveWithoutDisk();
+
+    try (SnapshotReader reader = SnapshotReader.open(snapshot);
+        UnpluggedCable cable = new UnpluggedCable()) {
+      assertThat(reader.hasNetwork()).isFalse();
+      assertThatThrownBy(
+              () ->
+                  reader.restore(
+                      Engine.COMPILER, value -> {}, Optional.empty(), Optional.of(cable)))
+          .isInstanceOf(IllegalStateException.class);
     }
   }
 

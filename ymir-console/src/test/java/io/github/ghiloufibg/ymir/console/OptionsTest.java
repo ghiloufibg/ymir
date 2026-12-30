@@ -30,6 +30,7 @@ class OptionsTest {
     assertThat(options.machine().ramSize()).isEqualTo(256L << 20);
     assertThat(options.machine().clockMode()).isEqualTo(ClockMode.REAL_TIME);
     assertThat(options.debug()).isFalse();
+    assertThat(options.network()).isFalse();
   }
 
   @Test
@@ -39,6 +40,14 @@ class OptionsTest {
     assertThat(options.disk()).contains(Path.of("d"));
     assertThat(options.images().orElseThrow().commandLine()).contains("root=/dev/vda");
     assertThat(options.machine().ramSize()).isEqualTo(64L << 20);
+  }
+
+  @Test
+  void a_network_needs_real_time() {
+    assertThat(parse("--firmware fw --kernel Image --network").network()).isTrue();
+    assertRejected(
+        "--firmware fw --kernel Image --network --deterministic",
+        "--network cannot be used with --deterministic");
   }
 
   @Test
@@ -62,6 +71,7 @@ class OptionsTest {
   void a_snapshot_decides_what_the_machine_is() {
     assertRejected("--restore s --memory 64", "come from the snapshot");
     assertRejected("--restore s --deterministic", "come from the snapshot");
+    assertRejected("--restore s --network", "come from the snapshot");
     assertRejected("--restore s --kernel Image", "--firmware and --kernel are needed");
     assertThat(Main.run(List.of("--restore", "missing"))).isEqualTo(1);
   }

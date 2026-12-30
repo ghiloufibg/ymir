@@ -26,7 +26,7 @@ import java.util.zip.GZIPOutputStream;
  * <pre>
  * magic number, format version
  * compressed, with a checksum:
- *   RAM size, clock mode, disk size or -1
+ *   RAM size, clock mode, whether there is a network card, disk size or -1
  *   disk blocks, if there is a disk
  *   state of the hart and the devices
  *   RAM blocks
@@ -39,7 +39,7 @@ public final class SnapshotWriter {
   static final long MAGIC = 0x594D_4952_534E_4150L; // "YMIRSNAP"
 
   /** Changes whenever any component transfers its state differently. */
-  static final int VERSION = 2;
+  static final int VERSION = 3;
 
   static final int BLOCK_SIZE = 4096;
   static final long END = 0x454E_44L; // "END"
@@ -85,6 +85,7 @@ public final class SnapshotWriter {
     final Optional<BlockStorage> disk = machine.disk();
     output.writeLong(ram.size());
     output.writeBoolean(machine.clockMode() == ClockMode.DETERMINISTIC);
+    output.writeBoolean(machine.hasNetwork());
     output.writeLong(disk.map(BlockStorage::size).orElse(-1L));
     if (disk.isPresent()) {
       final BlockStorage storage = disk.get();

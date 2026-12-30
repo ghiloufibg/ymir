@@ -10,6 +10,7 @@ import io.github.ghiloufibg.ymir.debugger.SpikeTrace;
 import io.github.ghiloufibg.ymir.debugger.SymbolTable;
 import io.github.ghiloufibg.ymir.devices.BlockStorage;
 import io.github.ghiloufibg.ymir.devices.FileBlockStorage;
+import io.github.ghiloufibg.ymir.devices.NetworkLink;
 import io.github.ghiloufibg.ymir.machine.BootImages;
 import io.github.ghiloufibg.ymir.machine.BootLoader;
 import io.github.ghiloufibg.ymir.machine.Machine;
@@ -17,6 +18,7 @@ import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
 import io.github.ghiloufibg.ymir.machine.SnapshotReader;
 import io.github.ghiloufibg.ymir.machine.SnapshotWriter;
 import io.github.ghiloufibg.ymir.machine.StopReason;
+import io.github.ghiloufibg.ymir.network.UserNetwork;
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -71,13 +73,20 @@ public final class Main {
   private int run() {
     if (options.restore().isEmpty()) {
       final Optional<BlockStorage> disk = options.disk().map(FileBlockStorage::open);
-      return run(options.machine(), disk, console -> boot(options.machine(), console, disk));
+      return run(
+          options.machine(),
+          disk,
+          console -> boot(options.machine(), console, disk, options.network()),
+          options.network());
     }
     try (SnapshotReader snapshot = SnapshotReader.open(options.restore().get())) {
       final Engine engine = options.machine().engine();
       final Optional<BlockStorage> disk = openDisk(snapshot);
       return run(
-          snapshot.configuration(engine), disk, console -> snapshot.restore(engine, console, disk));
+          snapshot.configuration(engine),
+          disk,
+          console -> snapshot.restore(engine, console, disk, network(snapshot.hasNetwork())),
+          snapshot.hasNetwork());
     }
   }
 
@@ -103,13 +112,14 @@ public final class Main {
   private int run(
       final MachineConfiguration configuration,
       final Optional<BlockStorage> disk,
-      final Function<GuestOutput, Machine> firstMachine) {
+      final Function<GuestOutput, Machine> firstMachine,
+      final boolean hasNetwork) {
     try (PrintWriter trace = openTrace()) {
       if (options.debug()) {
         return runDebugger(firstMachine);
       }
       try (HostTerminal terminal = HostTerminal.enterRawMode()) {
-        return runInteractively(configuration, disk, firstMachine, trace, terminal);
+        return runInteractively(configuration, disk, hasNetwork, firstMachine, trace, terminal);
       }
     } finally {
       disk.ifPresent(BlockStorage::close);
@@ -119,7 +129,8 @@ public final class Main {
   private Machine boot(
       final MachineConfiguration configuration,
       final GuestOutput console,
-      final Optional<BlockStorage> disk) {
+      final Optional<BlockStorage> disk,
+      final boolean hasNetwork) {
     final BootImages images =
         options
             .images()
@@ -127,7 +138,7 @@ public final class Main {
                 () ->
                     new YmirConfigurationException(
                         "The guest asked for a reboot, which needs --firmware and --kernel"));
-    final Machine machine = new Machine(configuration, console, disk);
+    final Machine machine = new Machine(configuration, console, disk, network(hasNetwork));
     try {
       BootLoader.load(machine, configuration, images);
       return machine;
@@ -135,6 +146,11 @@ public final class Main {
       machine.close();
       throw e;
     }
+  }
+
+  /** Every machine gets a new one, since a rebooted guest has forgotten its connections. */
+  private static Optional<NetworkLink> network(final boolean wanted) {
+    return wanted ? Optional.of(UserNetwork.start()) : Optional.empty();
   }
 
   private PrintWriter openTrace() {
@@ -164,6 +180,7 @@ public final class Main {
   private int runInteractively(
       final MachineConfiguration configuration,
       final Optional<BlockStorage> disk,
+      final boolean hasNetwork,
       final Function<GuestOutput, Machine> firstMachine,
       final PrintWriter trace,
       final HostTerminal terminal) {
@@ -173,7 +190,7 @@ public final class Main {
     while (true) {
       final GuestOutput console = new GuestOutput(OUTPUT);
       try (Machine machine = nextMachine.apply(console)) {
-        nextMachine = output -> boot(configuration, output, disk);
+        nextMachine = output -> boot(configuration, output, disk, hasNetwork);
         options.until().ifPresent(text -> console.expect(text, machine::interrupt));
         if (options.trace().isPresent()) {
           machine.hart().setListener(new SpikeTrace(machine.hart(), trace::println));

@@ -32,6 +32,7 @@ final class MachineTree {
   static Node build(
       final long ramSize,
       final boolean hasDisk,
+      final boolean hasNetwork,
       final String commandLine,
       final Range initrd,
       final byte[] seed) {
@@ -50,7 +51,7 @@ final class MachineTree {
             cpus(),
             syscon("poweroff", POWER_OFF_VALUE),
             syscon("reboot", REBOOT_VALUE),
-            soc(hasDisk));
+            soc(hasDisk, hasNetwork));
   }
 
   private static Node chosen(final String commandLine, final Range initrd, final byte[] seed) {
@@ -114,7 +115,7 @@ final class MachineTree {
         cells("value", value));
   }
 
-  private static Node soc(final boolean hasDisk) {
+  private static Node soc(final boolean hasDisk, final boolean hasNetwork) {
     final Node devices =
         Node.of(
             "soc",
@@ -163,14 +164,20 @@ final class MachineTree {
                     cells("interrupt-parent", PLIC),
                     cells("interrupts", MemoryMap.UART_IRQ))));
     if (hasDisk) {
-      children.add(
-          Node.of(
-              "virtio_mmio@10001000",
-              text("compatible", "virtio,mmio"),
-              longs("reg", MemoryMap.VIRTIO_BASE, MemoryMap.VIRTIO_SIZE),
-              cells("interrupt-parent", PLIC),
-              cells("interrupts", MemoryMap.VIRTIO_IRQ)));
+      children.add(virtio(MemoryMap.DISK_BASE, MemoryMap.DISK_IRQ));
+    }
+    if (hasNetwork) {
+      children.add(virtio(MemoryMap.NETWORK_BASE, MemoryMap.NETWORK_IRQ));
     }
     return new Node(devices.name(), devices.properties(), children);
+  }
+
+  private static Node virtio(final long address, final int interrupt) {
+    return Node.of(
+        "virtio_mmio@" + Long.toHexString(address),
+        text("compatible", "virtio,mmio"),
+        longs("reg", address, MemoryMap.VIRTIO_SIZE),
+        cells("interrupt-parent", PLIC),
+        cells("interrupts", interrupt));
   }
 }

@@ -15,12 +15,14 @@ import java.util.Optional;
  *
  * @param images what to boot, which is optional only when restoring a snapshot
  * @param machine ignored when restoring, except for the engine
+ * @param network ignored when restoring
  * @param snapshot where to save the machine
  */
 record Options(
     Optional<BootImages> images,
     MachineConfiguration machine,
     Optional<Path> disk,
+    boolean network,
     Optional<Path> restore,
     Path snapshot,
     boolean debug,
@@ -37,6 +39,8 @@ record Options(
         --disk FILE        raw disk image, attached as /dev/vda
         --initrd FILE      initial RAM disk
         --append TEXT      kernel command line
+        --network          attach a network card. The guest can reach what the host can, and
+                           10.0.2.2 is the host itself
         --memory MIB       RAM size, 256 by default
         --deterministic    let time follow executed instructions instead of the host's clock
         --restore FILE     go on from a snapshot. If it has a disk, --disk names the image: a file
@@ -67,6 +71,7 @@ record Options(
     Path restore = null;
     Path snapshot = Path.of("ymir.snapshot");
     Long memory = null;
+    boolean network = false;
     boolean deterministic = false;
     Engine engine = Engine.COMPILER;
     boolean debug = false;
@@ -85,6 +90,7 @@ record Options(
         case "--append" -> commandLine = value(option, remaining);
         case "--until" -> until = value(option, remaining);
         case "--memory" -> memory = megabytes(value(option, remaining));
+        case "--network" -> network = true;
         case "--deterministic" -> deterministic = true;
         case "--restore" -> restore = Path.of(value(option, remaining));
         case "--snapshot" -> snapshot = Path.of(value(option, remaining));
@@ -94,9 +100,13 @@ record Options(
         default -> throw new YmirConfigurationException("Unknown option: " + option);
       }
     }
-    if (restore != null && (memory != null || deterministic)) {
+    if (restore != null && (memory != null || deterministic || network)) {
       throw new YmirConfigurationException(
-          "--memory and --deterministic come from the snapshot when restoring");
+          "--memory, --deterministic and --network come from the snapshot when restoring");
+    }
+    if (network && deterministic) {
+      throw new YmirConfigurationException(
+          "--network cannot be used with --deterministic, since the network is never the same");
     }
     final boolean bootable = firmware != null && kernel != null;
     if (!bootable && (restore == null || firmware != null || kernel != null)) {
@@ -116,6 +126,7 @@ record Options(
             true,
             engine),
         Optional.ofNullable(disk),
+        network,
         Optional.ofNullable(restore),
         snapshot,
         debug,

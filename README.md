@@ -2,7 +2,7 @@
 
 A RISC-V system emulator written from scratch in Java: a 64-bit CPU with privilege levels, virtual memory, interrupts and devices, complete enough to boot the real Linux kernel to a shell prompt, inside a Java program.
 
-**Status**: milestones M0 to M9, the JIT compiler (S1), snapshots (S2) and floating point (S3) are implemented, and Ubuntu boots. S4 and S5 are not started.
+**Status**: milestones M0 to M9, the JIT compiler (S1), snapshots (S2), floating point (S3) and networking (S4) are implemented, and Ubuntu boots. S5 is not started.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ mvn verify -Pboot
 ./ymir
 ```
 
-`./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--memory`, `--append` and `--trace`.
+`./ymir` boots Linux to a root shell. Ctrl-A x quits, and so does `exit` in the guest, which powers it off. The disk is `fixtures/linux/disk.ext4`; delete it to start again from a clean one. `./ymir --help` lists the options, such as `--network`, `--memory`, `--append` and `--trace`.
 
 `mvn verify` runs the official test suites and compares with Spike. The `boot` profile adds the tests that boot Linux. It needs `dtc` on the host, from the package `device-tree-compiler`. `scripts/check-console.py` checks the interactive console through a real terminal, and `scripts/benchmark.sh` measures the speed.
 
@@ -24,9 +24,28 @@ mvn verify -Pboot
 ./ubuntu
 ```
 
-This boots Ubuntu Server 24.04 for RISC-V with the kernel, initial RAM disk and disk image that Canonical publishes, unmodified. Log in as `ubuntu` with the password `ymir`. The prompt takes four to five minutes to appear, and logging in another one. Leave with `sudo poweroff`, so that the file systems are unmounted. The guest works on a copy, `fixtures/ubuntu/disk.img`; delete it to start again. It has no network.
+This boots Ubuntu Server 24.04 for RISC-V with the kernel, initial RAM disk and disk image that Canonical publishes, unmodified. Log in as `ubuntu` with the password `ymir`. The prompt takes four to five minutes to appear, and logging in another one. Leave with `sudo poweroff`, so that the file systems are unmounted. The guest works on a copy, `fixtures/ubuntu/disk.img`; delete it to start again. It has a network, see below.
 
 `UbuntuTest` boots the same image to a root shell without the slower services, compares a floating-point calculation in Python with the same one in Java, and powers off.
+
+## Network
+
+```sh
+./ymir --network
+~ # wget http://example.com/
+```
+
+`--network` attaches a virtio network card. Behind it, Ymir plays the router: it gives the guest an address by DHCP, answers its DNS queries with what the host finds, and carries TCP and UDP over ordinary sockets. That needs no privileges and no setup on the host. The addresses are those of QEMU:
+
+| Address | Meaning |
+|---|---|
+| 10.0.2.15 | The guest |
+| 10.0.2.2 | The gateway, and also the host itself: a server on the host's `localhost` is reachable here |
+| 10.0.2.3 | The name server |
+
+The guest can reach everything that the host can, local services and the local network included (but not link-local addresses, where clouds hand out credentials), so only run guests you trust with it. Nothing can connect to the guest from outside. `ping` reaches only the gateway, and IPv6 and fragmented packets are not supported. The network needs the real-time clock, so it cannot be combined with `--deterministic`.
+
+`NetworkBootTest` lets Linux download and upload files, also over a cable that loses 2 percent of the frames, and `TcpTest` checks the TCP implementation segment by segment.
 
 ## Saving and restoring
 
@@ -36,7 +55,7 @@ Ctrl-A s saves the whole machine to `ymir.snapshot`, or to the file given with `
 ./ymir --restore ymir.snapshot --disk restored.ext4
 ```
 
-The restored guest continues with the next instruction. The snapshot includes the disk: `--disk` names a file to create from it, or an image that has not changed since. Ymir refuses an image that has changed, since a running guest with another disk than it remembers would destroy its file system. Memory size and clock mode come from the snapshot, but any engine can continue it. With `--debug`, the debugger starts at the saved moment.
+The restored guest continues with the next instruction. The snapshot includes the disk: `--disk` names a file to create from it, or an image that has not changed since. Ymir refuses an image that has changed, since a running guest with another disk than it remembers would destroy its file system. Memory size, clock mode and whether there is a network come from the snapshot, but any engine can continue it. With `--debug`, the debugger starts at the saved moment.
 
 A snapshot holds everything in the guest's memory, passwords included, so Ymir makes the file readable only by its owner. Other versions of Ymir may refuse it.
 
@@ -83,10 +102,10 @@ The guest cannot tell the difference. Compiled code counts instructions exactly 
 ## Scope
 
 - One machine: a single RV64IMAFDC (RV64GC) hart with M, S and U modes and Sv39, following the memory map of QEMU's `virt` machine.
-- Devices: CLINT, PLIC, 16550 UART and a virtio-mmio block device.
+- Devices: CLINT, PLIC, 16550 UART, and virtio-mmio block and network devices.
 - Software: OpenSBI, Linux and a BusyBox root filesystem, built from pinned sources for the soft-float `lp64` ABI. Also Ubuntu Server 24.04, which uses floating point everywhere.
 - Java 25, Maven, zero runtime dependencies.
-- Not included: several cores, networking, graphics, sound, USB.
+- Not included: several cores, graphics, sound, USB.
 
 ## Milestones
 
@@ -241,7 +260,7 @@ Independent of each other, in suggested order:
 | S1 | JIT with the Class-File API (**done**) | Same traces as the interpreter, with a measured speed-up |
 | S2 | Save and restore (**done**) | A restored machine continues with an identical trace |
 | S3 | F and D extensions (**done**) | `rv64uf` and `rv64ud` pass; a standard distribution image boots |
-| S4 | virtio-net with user-mode networking | The guest downloads a file |
+| S4 | virtio-net with user-mode networking (**done**) | The guest downloads a file |
 | S5 | Several harts | Multi-core Linux boots and lists every hart |
 
 ## Design decisions
@@ -259,6 +278,10 @@ Independent of each other, in suggested order:
 | Compiled code calls a method for every memory access instead of inlining it | Inlined memory segment accesses make loops faster, but take HotSpot so long to compile that Linux ran slower overall |
 | Any write to a page of RAM drops its decoded instructions | Cached instructions can never be stale, so `fence.i` has nothing to do |
 | Saving and restoring are the same code (`StateTransfer`) | The two cannot disagree about the order or the set of fields |
+| The network ends the guest's connections and opens its own | Passing on packets would need privileges on the host. QEMU does the same by default |
+| The network runs on its own thread, and shares only two queues of frames with the machine | Waiting for sockets never slows the guest down, and TCP state needs no locks |
+| TCP without congestion control, window scaling or selective acknowledgments | The path to the guest is a queue in memory. Lost frames are still sent again |
+| Restored machines find their connections reset | The other side did not travel back in time |
 | Snapshots include the TLB | A guest that forgets an `sfence.vma` can see stale entries, so dropping them could change the trace |
 | Linux boots are compared between two runs of Ymir, not with Spike | The two machines have different devices and timers, so their traces legitimately diverge |
 | The boot test is not part of the default `mvn verify` | The `pre-commit` hook runs `mvn verify`, which must stay fast. CI always runs the boot test |
@@ -272,11 +295,12 @@ Independent of each other, in suggested order:
 | `ymir-memory` | Guest RAM, system bus | core |
 | `ymir-mmu` | Sv39 translation, TLB | core, memory |
 | `ymir-cpu` | Decoding, execution, control registers, traps | core, memory, mmu |
-| `ymir-devices` | CLINT, PLIC, UART, virtio block | core |
+| `ymir-devices` | CLINT, PLIC, UART, virtio block and network | core |
+| `ymir-network` | User-mode network: DHCP, DNS, UDP and TCP | core, devices |
 | `ymir-fdt` | Device tree generation | core |
 | `ymir-machine` | Wiring, boot loading, clocks, run loop | all of the above |
 | `ymir-debugger` | Trace, disassembler, breakpoints | machine |
-| `ymir-console` | Command line, raw terminal connected to the UART | machine, debugger |
+| `ymir-console` | Command line, raw terminal connected to the UART | machine, debugger, network |
 | `ymir-tests` | Official suites and boot tests | everything |
 
 ## Contributing

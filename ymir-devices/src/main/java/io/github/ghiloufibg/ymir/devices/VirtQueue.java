@@ -27,10 +27,14 @@ final class VirtQueue {
   record Buffer(long address, int length, boolean writable) {}
 
   /** The buffers of one request, identified by the number of its first descriptor. */
-  record Chain(int head, List<Buffer> buffers) {}
+  record Chain(int head, List<Buffer> buffers) {
+    long length() {
+      return buffers.stream().mapToLong(Buffer::length).sum();
+    }
+  }
 
   private final PhysicalMemory memory;
-  private int size = MAX_SIZE;
+  private int size;
   private boolean ready;
   private long descriptors;
   private long available;
@@ -40,6 +44,17 @@ final class VirtQueue {
 
   VirtQueue(final PhysicalMemory memory) {
     this.memory = memory;
+    reset();
+  }
+
+  void reset() {
+    size = MAX_SIZE;
+    ready = false;
+    descriptors = 0;
+    available = 0;
+    used = 0;
+    nextAvailable = 0;
+    nextUsed = 0;
   }
 
   void transfer(final StateTransfer state) {

@@ -58,7 +58,9 @@ make -C "$work/busybox" -j"$jobs" ARCH=riscv CROSS_COMPILE=$cross CC="$work/gues
 rootfs=$work/rootfs
 mkdir -p "$rootfs/dev" "$rootfs/proc" "$rootfs/sys" "$rootfs/tmp" "$rootfs/root" "$rootfs/etc"
 cp "$guest/init" "$rootfs/init"
-chmod +x "$rootfs/init"
+mkdir -p "$rootfs/usr/share/udhcpc"
+cp "$guest/udhcpc.script" "$rootfs/usr/share/udhcpc/default.script"
+chmod +x "$rootfs/init" "$rootfs/usr/share/udhcpc/default.script"
 echo 'root:x:0:0:root:/root:/bin/sh' > "$rootfs/etc/passwd"
 (cd "$rootfs" && find . | sort | cpio -o -H newc -R 0:0 --quiet) > "$out/initramfs.cpio"
 rm -f "$out/rootfs.ext4"

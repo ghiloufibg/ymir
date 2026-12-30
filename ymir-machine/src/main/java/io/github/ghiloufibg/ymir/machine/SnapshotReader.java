@@ -4,6 +4,7 @@ import io.github.ghiloufibg.ymir.core.YmirImageException;
 import io.github.ghiloufibg.ymir.cpu.Engine;
 import io.github.ghiloufibg.ymir.devices.BlockStorage;
 import io.github.ghiloufibg.ymir.devices.FileBlockStorage;
+import io.github.ghiloufibg.ymir.devices.NetworkLink;
 import io.github.ghiloufibg.ymir.memory.Ram;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
@@ -30,6 +31,7 @@ public final class SnapshotReader implements AutoCloseable {
   private final DataInputStream input;
   private final long ramSize;
   private final ClockMode clockMode;
+  private final boolean hasNetwork;
   private final long diskSize;
   private boolean diskPending;
 
@@ -47,6 +49,7 @@ public final class SnapshotReader implements AutoCloseable {
     this.input = input;
     this.ramSize = input.readLong();
     this.clockMode = input.readBoolean() ? ClockMode.DETERMINISTIC : ClockMode.REAL_TIME;
+    this.hasNetwork = input.readBoolean();
     this.diskSize = input.readLong();
     this.diskPending = diskSize >= 0;
   }
@@ -104,6 +107,10 @@ public final class SnapshotReader implements AutoCloseable {
   /** The size of the disk, if there is one. */
   public OptionalLong diskSize() {
     return diskSize >= 0 ? OptionalLong.of(diskSize) : OptionalLong.empty();
+  }
+
+  public boolean hasNetwork() {
+    return hasNetwork;
   }
 
   /** The machine that was saved, to run on this engine. */
@@ -181,13 +188,17 @@ public final class SnapshotReader implements AutoCloseable {
    * Creates the machine, which goes on with the instruction after the last one executed.
    *
    * @param disk what {@link #openDisk} returned
+   * @param network closed together with the machine. Connections of the saved one are lost
    */
   public Machine restore(
-      final Engine engine, final IntConsumer console, final Optional<BlockStorage> disk) {
-    if (diskPending || disk.isPresent() != diskSize >= 0) {
-      throw new IllegalStateException("The disk does not match the snapshot");
+      final Engine engine,
+      final IntConsumer console,
+      final Optional<BlockStorage> disk,
+      final Optional<NetworkLink> network) {
+    if (diskPending || disk.isPresent() != diskSize >= 0 || network.isPresent() != hasNetwork) {
+      throw new IllegalStateException("The disk or network does not match the snapshot");
     }
-    final Machine machine = new Machine(configuration(engine), console, disk);
+    final Machine machine = new Machine(configuration(engine), console, disk, network);
     try {
       final Ram ram = machine.ram();
       reading(
@@ -209,6 +220,12 @@ public final class SnapshotReader implements AutoCloseable {
       machine.close();
       throw e;
     }
+  }
+
+  /** For a machine without a network card. */
+  public Machine restore(
+      final Engine engine, final IntConsumer console, final Optional<BlockStorage> disk) {
+    return restore(engine, console, disk, Optional.empty());
   }
 
   private void readBlocks(final long size, final boolean withZeros, final BlockTarget target) {
