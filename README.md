@@ -24,7 +24,7 @@ mvn verify -Pboot
 ./ubuntu
 ```
 
-This boots Ubuntu Server 24.04 for RISC-V with the kernel, initial RAM disk and disk image that Canonical publishes, unmodified. Log in as `ubuntu` with the password `ymir`. The prompt takes four to five minutes to appear, and logging in another one. Leave with `sudo poweroff`, so that the file systems are unmounted. The guest works on a copy, `fixtures/ubuntu/disk.img`; delete it to start again. It has a network, see below.
+This boots Ubuntu Server 24.04 for RISC-V with the kernel, initial RAM disk and disk image that Canonical publishes, unmodified. Log in as `ubuntu` with the password `ymir`. The prompt takes four to five minutes to appear, and logging in another one. Leave with `sudo poweroff`, so that the file systems are unmounted. The guest works on a copy, `fixtures/ubuntu/disk.img`; delete it to start again. It has a network, see below, so `apt` works. The first `sudo apt-get update` takes several minutes, mostly for unpacking and indexing.
 
 `UbuntuTest` boots the same image to a root shell without the slower services, compares a floating-point calculation in Python with the same one in Java, and powers off.
 
