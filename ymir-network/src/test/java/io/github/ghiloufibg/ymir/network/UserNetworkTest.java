@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class UserNetworkTest {
@@ -134,6 +136,7 @@ class UserNetworkTest {
   }
 
   @Test
+  @DisabledOnOs(OS.WINDOWS)
   void many_flows_do_not_use_up_the_sockets_of_the_host() throws IOException {
     final long before = openFiles();
     try (DatagramSocket silent = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
