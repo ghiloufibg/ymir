@@ -4,17 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.ghiloufibg.ymir.devices.FileBlockStorage;
 import io.github.ghiloufibg.ymir.machine.BootImages;
+import io.github.ghiloufibg.ymir.machine.ClockMode;
 import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
 import io.github.ghiloufibg.ymir.machine.StopReason;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Boots real firmware and the real Linux kernel. */
 @Tag("boot")
@@ -92,16 +97,52 @@ class BootTest {
     }
   }
 
-  @Test
-  void two_boots_execute_the_same_instructions() throws IOException {
-    assertThat(bootFingerprint("first")).isEqualTo(bootFingerprint("second"));
+  @ParameterizedTest
+  @CsvSource({"2, DETERMINISTIC", "4, DETERMINISTIC", "8, DETERMINISTIC", "4, REAL_TIME"})
+  void linuxUsesEveryHart(final int harts, final ClockMode clockMode) throws IOException {
+    final MachineConfiguration configuration = MACHINE.withHarts(harts).withClockMode(clockMode);
+    try (FileBlockStorage storage = FileBlockStorage.open(freshDisk("disk"));
+        GuestSession guest = new GuestSession(configuration, Optional.of(storage), linuxOnDisk())) {
+      assertThat(guest.machine().harts())
+          .allMatch(hart -> hart.register(10) == hart.id(), "a0 holds the hart's number");
+      guest.expect("Platform HART Count         : " + harts);
+      guest.expect("# ");
+
+      final String processors = guest.command("cat /proc/cpuinfo");
+      for (int id = 0; id < harts; id++) {
+        assertThat(processors).containsPattern("processor\\s+: " + id + "\r?\n");
+        assertThat(processors).containsPattern("hart\\s+: " + id + "\r?\n");
+      }
+      assertThat(guest.command("cat /sys/devices/system/cpu/online")).contains("0-" + (harts - 1));
+
+      final List<Long> before = cyclesOf(guest);
+      final String work = "for i in $(seq 2000); do :; done & ".repeat(harts);
+      guest.command(work + "wait; echo done");
+      for (int id = 0; id < harts; id++) {
+        assertThat(cyclesOf(guest).get(id) - before.get(id))
+            .as("hart %d", id)
+            .isGreaterThan(1L << 22);
+      }
+      guest.type("exit\n");
+      assertThat(guest.runUntilStopped()).isEqualTo(StopReason.POWER_OFF);
+    }
   }
 
-  private String bootFingerprint(final String name) throws IOException {
+  private static List<Long> cyclesOf(final GuestSession guest) {
+    return guest.machine().harts().stream().map(hart -> hart.control().cycles()).toList();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void twoBootsExecuteTheSameInstructions(final int harts) throws IOException {
+    assertThat(bootFingerprint("first", harts)).isEqualTo(bootFingerprint("second", harts));
+  }
+
+  private String bootFingerprint(final String name, final int harts) throws IOException {
     try (FileBlockStorage storage = FileBlockStorage.open(freshDisk(name));
-        GuestSession guest = new GuestSession(MACHINE, Optional.of(storage), linuxOnDisk())) {
-      final TraceFingerprint fingerprint = new TraceFingerprint(guest.machine().hart());
-      guest.machine().hart().setListener(fingerprint);
+        GuestSession guest =
+            new GuestSession(MACHINE.withHarts(harts), Optional.of(storage), linuxOnDisk())) {
+      final TraceFingerprint fingerprint = TraceFingerprint.of(guest.machine());
       guest.expect("# ");
       guest.command("ls -la /bin");
       return fingerprint.toString();

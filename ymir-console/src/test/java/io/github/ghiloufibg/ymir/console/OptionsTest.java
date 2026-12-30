@@ -43,6 +43,15 @@ class OptionsTest {
   }
 
   @Test
+  void the_number_of_harts_is_limited() {
+    assertThat(parse("--firmware fw --kernel Image").machine().harts()).isEqualTo(1);
+    assertThat(parse("--firmware fw --kernel Image --harts 8").machine().harts()).isEqualTo(8);
+    assertRejected("--firmware fw --kernel Image --harts 0", "between 1 and 8 harts");
+    assertRejected("--firmware fw --kernel Image --harts 9", "between 1 and 8 harts");
+    assertRejected("--firmware fw --kernel Image --harts two", "Not a number of harts: two");
+  }
+
+  @Test
   void a_network_needs_real_time() {
     assertThat(parse("--firmware fw --kernel Image --network").network()).isTrue();
     assertRejected(
@@ -72,6 +81,7 @@ class OptionsTest {
     assertRejected("--restore s --memory 64", "come from the snapshot");
     assertRejected("--restore s --deterministic", "come from the snapshot");
     assertRejected("--restore s --network", "come from the snapshot");
+    assertRejected("--restore s --harts 2", "come from the snapshot");
     assertRejected("--restore s --kernel Image", "--firmware and --kernel are needed");
     assertThat(Main.run(List.of("--restore", "missing"))).isEqualTo(1);
   }

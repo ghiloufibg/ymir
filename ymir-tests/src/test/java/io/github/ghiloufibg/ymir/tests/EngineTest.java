@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /** Every engine must leave the machine exactly as the reference interpreter does. */
@@ -79,9 +80,10 @@ class EngineTest {
 
   @ParameterizedTest
   @Tag("boot")
-  @EnumSource(names = {"INTERPRETER", "COMPILER", "EAGER_COMPILER"})
-  void bootingLinux(final Engine engine) {
-    final MachineConfiguration configuration = MachineConfiguration.deterministic();
+  @CsvSource({"INTERPRETER, 1", "COMPILER, 1", "EAGER_COMPILER, 1", "COMPILER, 4"})
+  void bootingLinux(final Engine engine, final int harts) {
+    final MachineConfiguration configuration =
+        MachineConfiguration.deterministic().withHarts(harts);
     final BootImages images =
         new BootImages(
             Fixtures.path("linux/fw_dynamic.bin"),
@@ -96,10 +98,10 @@ class EngineTest {
       for (final GuestSession guest : new GuestSession[] {fast, reference}) {
         guest.type("ls -l /bin | md5sum\n");
       }
-      for (int i = 0; i < 6000; i++) {
+      for (int i = 0; i < 8000; i++) {
         fast.machine().run(9973);
         reference.machine().run(9973);
-        compareHarts(fast.machine().hart(), reference.machine().hart());
+        HartsTest.assertSame(fast.machine(), reference.machine(), "slice " + i);
       }
       compareMemory(fast.machine().ram(), reference.machine().ram());
       assertThat(fast.output()).contains("Welcome to Ymir").isEqualTo(reference.output());
@@ -174,7 +176,7 @@ class EngineTest {
     assertThat(state(fast)).isEqualTo(state(reference));
   }
 
-  private static long[] state(final Hart hart) {
+  static long[] state(final Hart hart) {
     final int[] controls = {
       Csr.MSTATUS,
       Csr.MCAUSE,
@@ -203,7 +205,7 @@ class EngineTest {
     return state;
   }
 
-  private static void compareMemory(final Ram fast, final Ram reference) {
+  static void compareMemory(final Ram fast, final Ram reference) {
     final MemorySegment expected = reference.segment();
     assertThat(fast.segment().mismatch(expected)).isEqualTo(-1);
   }

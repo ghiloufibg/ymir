@@ -193,18 +193,18 @@ public final class Main {
         nextMachine = output -> boot(configuration, output, disk, hasNetwork);
         options.until().ifPresent(text -> console.expect(text, machine::interrupt));
         if (options.trace().isPresent()) {
-          machine.hart().setListener(new SpikeTrace(machine.hart(), trace::println));
+          machine.harts().forEach(h -> h.setListener(new SpikeTrace(h, trace::println)));
         }
         keyboard.attach(machine);
         notice.ifPresent(Main::print); // The guest itself shows nothing until a key is pressed.
         notice = Optional.empty();
-        final long firstCycle = machine.hart().control().cycles();
+        final long firstCycle = machine.cycles();
         final long start = System.nanoTime();
         final StopReason reason = runAndSave(machine, keyboard, console);
         keyboard.attach(null);
         if (console.found()) {
           terminal.close();
-          reportSpeed(machine.hart().control().cycles() - firstCycle, System.nanoTime() - start);
+          reportSpeed(machine.cycles() - firstCycle, System.nanoTime() - start);
         }
         if (reason != StopReason.RESET) {
           return exitCode(reason, machine);

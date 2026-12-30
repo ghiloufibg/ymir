@@ -69,7 +69,7 @@ final class GuestSession implements AutoCloseable {
 
   /** Runs until the text appears, and returns what was printed before it since the last call. */
   String expect(final String text) {
-    final long limit = machine.hart().control().cycles() + maxCycles;
+    final long limit = machine.cycles() + maxCycles;
     int found = output.indexOf(text, read);
     while (found < 0) {
       final StopReason reason = machine.run(CYCLES_BETWEEN_CHECKS);
@@ -107,7 +107,7 @@ final class GuestSession implements AutoCloseable {
   }
 
   private long cycles() {
-    return machine.hart().control().cycles();
+    return machine.cycles();
   }
 
   @Override

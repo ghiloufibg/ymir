@@ -30,6 +30,7 @@ public final class SnapshotReader implements AutoCloseable {
   private final Path path;
   private final DataInputStream input;
   private final long ramSize;
+  private final int harts;
   private final ClockMode clockMode;
   private final boolean hasNetwork;
   private final long diskSize;
@@ -48,6 +49,7 @@ public final class SnapshotReader implements AutoCloseable {
     this.path = path;
     this.input = input;
     this.ramSize = input.readLong();
+    this.harts = input.readInt();
     this.clockMode = input.readBoolean() ? ClockMode.DETERMINISTIC : ClockMode.REAL_TIME;
     this.hasNetwork = input.readBoolean();
     this.diskSize = input.readLong();
@@ -115,7 +117,7 @@ public final class SnapshotReader implements AutoCloseable {
 
   /** The machine that was saved, to run on this engine. */
   public MachineConfiguration configuration(final Engine engine) {
-    return new MachineConfiguration(ramSize, clockMode, true, engine);
+    return new MachineConfiguration(ramSize, harts, clockMode, true, engine);
   }
 
   /**

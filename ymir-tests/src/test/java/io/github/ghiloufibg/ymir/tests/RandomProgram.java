@@ -1,5 +1,7 @@
 package io.github.ghiloufibg.ymir.tests;
 
+import io.github.ghiloufibg.ymir.core.MemoryMap;
+import io.github.ghiloufibg.ymir.cpu.Hart;
 import io.github.ghiloufibg.ymir.machine.Machine;
 import java.util.Random;
 
@@ -13,6 +15,7 @@ final class RandomProgram {
   private static final long DATA = CODE + 0x4000;
   private static final int LENGTH = 1024;
   private static final int MSTATUS = 0x300;
+  private static final int MIE = 0x304;
   private static final int MTVEC = 0x305;
   private static final long FLOATING_POINT_ON = 1L << 13;
 
@@ -35,18 +38,55 @@ final class RandomProgram {
     for (int i = 0; i < 512; i++) {
       machine.ram().write(DATA + 8L * i, 8, random.nextLong());
     }
+    for (final Hart hart : machine.harts()) {
+      setRegisters(hart, random, seed % 8 != 0);
+    }
+  }
+
+  /** Lets the harts of the machine disturb each other as much as possible. */
+  static void loadForManyHarts(final Machine machine, final long seed) {
+    load(machine, seed);
+    final Random random = new Random(seed);
+    for (int i = 0; i < LENGTH; i++) {
+      if (random.nextInt(6) == 0) {
+        machine.ram().write(CODE + 4L * i, 4, communication(random));
+      }
+    }
+    for (final Hart hart : machine.harts()) {
+      hart.setRegister(18, MemoryMap.CLINT_BASE);
+      hart.control().write(MIE, 1 << 3);
+      hart.control().write(MSTATUS, FLOATING_POINT_ON | random.nextInt(2) << 3);
+      hart.setPc(CODE + 4L * random.nextInt(LENGTH));
+    }
+  }
+
+  private static int communication(final Random random) {
+    final int rd = 10 + random.nextInt(8) << 7;
+    final int rs2 = random.nextInt(18) << 20;
+    return switch (random.nextInt(9)) {
+      case 0, 1 -> 0x1004_302F | rd; // lr.d rd, (s0)
+      case 2, 3 -> 0x1804_302F | rs2 | rd; // sc.d rd, rs2, (s0)
+      case 4 -> 0x0004_302F | rs2 | rd; // amoadd.d rd, rs2, (s0)
+      case 5, 6 -> 0x0009_2023 | rs2 | random.nextInt(4) << 9; // sw rs2, 0-12(s2): interrupts
+      case 7 -> 0x1050_0073; // wfi
+      default -> 0x0100_000F; // pause
+    };
+  }
+
+  private static void setRegisters(
+      final Hart hart, final Random random, final boolean floatingPoint) {
     for (int i = 1; i < 32; i++) {
       final long[] choices = {random.nextLong(), random.nextInt(), random.nextInt(4), -1, 1L << 63};
-      machine.hart().setRegister(i, choices[random.nextInt(choices.length)]);
+      hart.setRegister(i, choices[random.nextInt(choices.length)]);
     }
     for (int i = 0; i < 32; i++) {
-      machine.hart().setFloatingPointRegister(i, floatingPointValue(random));
+      hart.setFloatingPointRegister(i, floatingPointValue(random));
     }
-    machine.hart().control().write(MSTATUS, seed % 8 == 0 ? 0 : FLOATING_POINT_ON);
-    machine.hart().setRegister(8, DATA + 2048);
-    machine.hart().setRegister(9, CODE + 2048);
-    machine.hart().control().write(MTVEC, CODE);
-    machine.hart().setPc(CODE);
+    hart.control().write(MSTATUS, floatingPoint ? FLOATING_POINT_ON : 0);
+    hart.setRegister(8, DATA + 2048);
+    hart.setRegister(9, CODE + 2048);
+    hart.control().write(MTVEC, CODE);
+    hart.setPc(CODE);
   }
 
   private static long floatingPointValue(final Random random) {

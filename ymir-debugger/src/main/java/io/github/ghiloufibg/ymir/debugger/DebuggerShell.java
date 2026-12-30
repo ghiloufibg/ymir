@@ -30,6 +30,7 @@ public final class DebuggerShell {
       registers             show the registers
       floating              show the floating-point registers
       control [NAME]        show control registers
+      hart [N]              list the harts, or look at one until execution goes on
       memory ADDRESS [N]    show N bytes of virtual memory
       physical ADDRESS [N]  show N bytes of physical memory
       list [ADDRESS] [N]    disassemble N instructions
@@ -103,7 +104,7 @@ public final class DebuggerShell {
   }
 
   private Hart hart() {
-    return machine.hart();
+    return debugger.hart();
   }
 
   private void execute(final String command, final String arguments) {
@@ -140,8 +141,28 @@ public final class DebuggerShell {
       save(arguments);
     } else if ("help".startsWith(command)) {
       output.print(HELP);
+    } else if ("hart".startsWith(command)) {
+      showHarts(arguments);
     } else {
       throw new CommandException("Unknown command: " + command + ". Try help.");
+    }
+  }
+
+  private void showHarts(final String number) {
+    if (!number.isEmpty()) {
+      final long id = number(number);
+      if (id < 0 || id >= machine.harts().size()) {
+        throw new CommandException("There is no hart " + number);
+      }
+      debugger.select(machine.harts().get((int) id));
+    }
+    for (final Hart hart : machine.harts()) {
+      output.printf(
+          "%s hart %d  %s%s%n",
+          hart == hart() ? "*" : " ",
+          hart.id(),
+          symbols.describe(hart.pc()),
+          hart.isWaiting() ? "  asleep" : "");
     }
   }
 
@@ -179,7 +200,7 @@ public final class DebuggerShell {
     final Debugger.Stop stop = debugger.resume(maxCycles);
     output.println();
     stop.reason().ifPresent(this::report);
-    showInstruction(stop.pc());
+    showNext(stop.pc());
   }
 
   /** The cycle limit and idling leave the machine usable. The other reasons end the session. */
@@ -197,8 +218,15 @@ public final class DebuggerShell {
         report(reason.get());
         return;
       }
-      showInstruction(hart().pc());
+      showNext(hart().pc());
     }
+  }
+
+  private void showNext(final long address) {
+    if (machine.harts().size() > 1) {
+      output.print("hart " + hart().id() + "  ");
+    }
+    showInstruction(address);
   }
 
   private int showInstruction(final long address) {

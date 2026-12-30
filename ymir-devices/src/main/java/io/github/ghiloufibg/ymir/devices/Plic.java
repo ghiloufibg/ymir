@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * The platform-level interrupt controller (RISC-V PLIC specification), with 31 level-triggered
- * sources. Each context is one privilege level of the hart.
+ * sources. Each context is one privilege level of one hart.
  */
 public final class Plic implements Device {
   public static final int SOURCES = 31;
@@ -69,6 +69,9 @@ public final class Plic implements Device {
     int best = 0;
     int bestPriority = threshold;
     final int candidates = pending() & enabled[context];
+    if (candidates == 0) {
+      return 0;
+    }
     for (int source = 1; source <= SOURCES; source++) {
       if ((candidates >>> source & 1) != 0 && priorities[source] > bestPriority) {
         best = source;

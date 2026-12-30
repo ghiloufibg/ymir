@@ -35,6 +35,7 @@ final class MachineFields {
           "Hart.trapCause",
           "Hart.trapValue",
           "Hart.attentionNeeded",
+          "Hart.paused",
           "Hart.listener",
           "PageTableWalker.leafLevel",
           "SoftFloat.raised",
@@ -63,7 +64,9 @@ final class MachineFields {
           values.put(unique, copy(field.get(owner)));
         });
     // The slot after x31 absorbs writes to x0. Nothing reads it, and compiled code leaves it alone.
-    values.computeIfPresent("Hart.registers", (name, all) -> ((List<?>) all).subList(0, 32));
+    values.replaceAll(
+        (name, value) ->
+            name.startsWith("Hart.registers") ? ((List<?>) value).subList(0, 32) : value);
     return values;
   }
 

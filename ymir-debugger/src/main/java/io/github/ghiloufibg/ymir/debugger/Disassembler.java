@@ -52,7 +52,7 @@ public final class Disassembler {
     if (Op.isFloatingPoint(op)) {
       return floatingPointOperands(instruction, op);
     }
-    if (op == Op.ILLEGAL || op == Op.FENCE || op == Op.FENCE_I) {
+    if (op == Op.ILLEGAL || op >= Op.FENCE && op <= Op.PAUSE) {
       return "";
     }
     if (op == Op.LUI || op == Op.AUIPC) {

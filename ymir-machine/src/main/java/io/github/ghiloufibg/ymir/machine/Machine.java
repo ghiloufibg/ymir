@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.IntConsumer;
+import java.util.stream.IntStream;
 
 /**
  * The whole machine and its run loop. Everything runs on the thread that calls {@link #run}, except
@@ -33,7 +34,7 @@ public final class Machine implements AutoCloseable {
 
   private final Ram ram;
   private final SystemBus bus;
-  private final Hart hart;
+  private final Turns turns;
   private final Clock clock;
   private final Clint clint;
   private final Uart uart;
@@ -73,8 +74,11 @@ public final class Machine implements AutoCloseable {
     clockMode = configuration.clockMode();
     ram = new Ram(MemoryMap.RAM_BASE, configuration.ramSize());
     clock = Clock.of(configuration.clockMode(), this::cycles);
-    clint = new Clint(clock::time, hartLine(Trap.MACHINE_SOFTWARE), hartLine(Trap.MACHINE_TIMER));
-    plic = new Plic(List.of(hartLine(Trap.MACHINE_EXTERNAL), hartLine(Trap.SUPERVISOR_EXTERNAL)));
+    final int harts = configuration.harts();
+    clint =
+        new Clint(
+            clock::time, lines(harts, Trap.MACHINE_SOFTWARE), lines(harts, Trap.MACHINE_TIMER));
+    plic = new Plic(lines(harts, Trap.MACHINE_EXTERNAL, Trap.SUPERVISOR_EXTERNAL));
     uart = new Uart(console, plic.source(MemoryMap.UART_IRQ));
 
     final List<Mapping> mappings = new ArrayList<>();
@@ -96,7 +100,11 @@ public final class Machine implements AutoCloseable {
         .ifPresent(mappings::add);
     network.ifPresent(link -> link.onArrival(() -> LockSupport.unpark(runner)));
     bus = new SystemBus(ram, mappings);
-    hart =
+    turns = new Turns(createHarts(configuration));
+  }
+
+  private List<Hart> createHarts(final MachineConfiguration configuration) {
+    final Hart first =
         new Hart(
             bus,
             ram,
@@ -104,21 +112,43 @@ public final class Machine implements AutoCloseable {
             clint::time,
             MemoryMap.RAM_BASE,
             configuration.engine());
+    final List<Hart> harts = new ArrayList<>(List.of(first));
+    for (int id = 1; id < configuration.harts(); id++) {
+      harts.add(new Hart(first, id, new AddressTranslator(ram, configuration.tlbEnabled())));
+    }
+    return harts;
   }
 
-  private InterruptLine hartLine(final int interrupt) {
+  /** Wires for these interrupts, hart by hart. */
+  private List<InterruptLine> lines(final int harts, final int... interrupts) {
+    return IntStream.range(0, harts)
+        .boxed()
+        .flatMap(id -> IntStream.of(interrupts).mapToObj(interrupt -> line(id, interrupt)))
+        .toList();
+  }
+
+  private InterruptLine line(final int id, final int interrupt) {
     return asserted -> {
-      hart().control().setWired(interrupt, asserted);
+      harts().get(id).control().setWired(interrupt, asserted);
       hart().requestAttention();
+      if (asserted && interrupt == Trap.MACHINE_SOFTWARE && id != hart().id()) {
+        turns.end(); // The sender usually waits for the receiver.
+      }
     };
   }
 
-  private long cycles() {
-    return hart.control().cycles();
+  /** What all harts have executed together, including instructions that trapped. */
+  public long cycles() {
+    return turns.cycles();
   }
 
+  /** The hart whose turn it is, and which executed the last instruction. */
   public Hart hart() {
-    return hart;
+    return turns.current();
+  }
+
+  public List<Hart> harts() {
+    return turns.harts();
   }
 
   public Ram ram() {
@@ -151,7 +181,8 @@ public final class Machine implements AutoCloseable {
 
   /** Saves or restores everything except the content of RAM and of the disk. */
   void transfer(final StateTransfer state) {
-    hart.transfer(state);
+    harts().forEach(hart -> hart.transfer(state));
+    turns.transfer(state);
     clock.transfer(state);
     clint.transfer(state);
     plic.transfer(state);
@@ -189,51 +220,71 @@ public final class Machine implements AutoCloseable {
       if (cycles() >= limit) {
         return StopReason.CYCLE_LIMIT;
       }
-      if (!prepare()) {
-        return StopReason.IDLE;
-      }
+      final long ticksUntilTimer = prepare();
+      final Hart hart = hart();
       if (!hart.isWaiting()) {
-        final long untilTimer = clock.cyclesFor(clint.ticksUntilTimer());
-        final long slice = untilTimer <= 0 ? SLICE_CYCLES : Math.min(untilTimer, SLICE_CYCLES);
-        hart.run(Math.min(limit, cycles() + slice));
+        final long slice =
+            Math.min(
+                Math.min(SLICE_CYCLES, limit - cycles()),
+                Math.min(clock.cyclesFor(ticksUntilTimer), turns.remaining()));
+        hart.run(hart.control().cycles() + slice);
+        endTurnAfterPause(hart);
+      } else if (!idle(ticksUntilTimer)) {
+        return StopReason.IDLE;
       }
     }
     return stopReason(finisher.request().get().kind());
   }
 
-  /** Runs exactly one step of the hart, for debuggers and traces. */
+  /** Runs exactly one step of one hart, for debuggers and traces. */
   public Optional<StopReason> step() {
     runner = Thread.currentThread();
     if (finisher.request().isPresent()) {
       return finisher.request().map(request -> stopReason(request.kind()));
     }
-    if (!prepare()) {
-      return Optional.of(StopReason.IDLE);
-    }
+    final long ticksUntilTimer = prepare();
+    final Hart hart = hart();
     if (!hart.isWaiting()) {
       hart.step();
+      endTurnAfterPause(hart);
+    } else if (!idle(ticksUntilTimer)) {
+      return Optional.of(StopReason.IDLE);
     }
     return Optional.empty();
   }
 
-  /** Lets devices act, and time pass if the hart is waiting. Returns false if it is stuck. */
-  private boolean prepare() {
+  private void endTurnAfterPause(final Hart hart) {
+    if (hart.takePause()) {
+      turns.end();
+    }
+  }
+
+  /**
+   * Lets devices act, wakes harts, and chooses the one to run. It is asleep only if all are.
+   * Returns the ticks until the next timer.
+   */
+  private long prepare() {
     uart.update();
-    clint.update();
+    final long ticksUntilTimer = clint.update();
     networkDevice.ifPresent(VirtioNetwork::update);
-    if (!hart.isWaiting()) {
-      return true;
+    final List<Hart> harts = harts();
+    for (int i = 0; i < harts.size(); i++) {
+      final Hart hart = harts.get(i);
+      if (hart.isWaiting() && hart.control().hasPendingInterrupt()) {
+        hart.resume();
+      }
     }
-    if (hart.control().hasPendingInterrupt()) {
-      hart.resume();
-      return true;
+    turns.update();
+    return ticksUntilTimer;
+  }
+
+  /** Lets time pass while all harts are asleep. Returns false if nothing can ever wake them. */
+  private boolean idle(final long ticksUntilTimer) {
+    if (ticksUntilTimer == Long.MAX_VALUE && clock instanceof Clock.Deterministic) {
+      return false;
     }
-    final long ticks = clint.ticksUntilTimer();
-    final boolean stuck = ticks == Long.MAX_VALUE && clock instanceof Clock.Deterministic;
-    if (!stuck) {
-      clock.idle(ticks);
-    }
-    return !stuck;
+    clock.idle(ticksUntilTimer);
+    return true;
   }
 
   private static StopReason stopReason(final Finisher.Kind kind) {

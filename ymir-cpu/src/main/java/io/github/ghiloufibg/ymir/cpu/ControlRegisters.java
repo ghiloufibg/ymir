@@ -72,6 +72,7 @@ public final class ControlRegisters {
     Trap.SUPERVISOR_TIMER
   };
 
+  private final int hartId;
   private final AddressTranslator translator;
   private final LongSupplier time;
 
@@ -105,7 +106,8 @@ public final class ControlRegisters {
   private long retiredOffset;
   private int roundingMode;
 
-  ControlRegisters(final AddressTranslator translator, final LongSupplier time) {
+  ControlRegisters(final int hartId, final AddressTranslator translator, final LongSupplier time) {
+    this.hartId = hartId;
     this.translator = translator;
     this.time = time;
   }
@@ -424,6 +426,7 @@ public final class ControlRegisters {
       case Csr.MCYCLE, Csr.CYCLE -> cycles + cycleOffset;
       case Csr.MINSTRET, Csr.INSTRET -> retired + retiredOffset;
       case Csr.TIME -> time.getAsLong();
+      case Csr.MHARTID -> hartId;
       default -> readProtection(number);
     };
   }

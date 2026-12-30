@@ -24,8 +24,21 @@ public final class Debugger {
   private final Machine machine;
   private long[] breakpoints = {};
 
+  /** Null for the one that executes. */
+  private Hart selected;
+
   public Debugger(final Machine machine) {
     this.machine = machine;
+  }
+
+  /** The hart to look at: the one that executed last, unless another one is selected. */
+  public Hart hart() {
+    return selected == null ? machine.hart() : selected;
+  }
+
+  /** Looks at another hart, until any of them goes on. */
+  public void select(final Hart hart) {
+    selected = hart;
   }
 
   /** Adds a breakpoint at a virtual address. */
@@ -59,31 +72,33 @@ public final class Debugger {
 
   /** Executes one instruction. */
   public Optional<StopReason> step() {
+    selected = null;
     return machine.step();
   }
 
   /** Runs to the next breakpoint, leaving the current one, or for this many cycles. */
   public Stop resume(final long maxCycles) {
-    final Hart hart = machine.hart();
     if (breakpoints.length == 0) {
-      return new Stop(hart.pc(), Optional.of(machine.run(maxCycles)));
+      selected = null;
+      final StopReason reason = machine.run(maxCycles);
+      return new Stop(hart().pc(), Optional.of(reason));
     }
-    final long start = hart.control().cycles();
+    final long start = machine.cycles();
     do {
-      final Optional<StopReason> reason = machine.step();
+      final Optional<StopReason> reason = step();
       if (reason.isPresent()) {
-        return new Stop(hart.pc(), reason);
+        return new Stop(hart().pc(), reason);
       }
-      if (hart.control().cycles() - start >= maxCycles) {
-        return new Stop(hart.pc(), Optional.of(StopReason.CYCLE_LIMIT));
+      if (machine.cycles() - start >= maxCycles) {
+        return new Stop(hart().pc(), Optional.of(StopReason.CYCLE_LIMIT));
       }
-    } while (hart.isWaiting() || !isBreakpoint(hart.pc()));
-    return new Stop(hart.pc(), Optional.empty());
+    } while (hart().isWaiting() || !isBreakpoint(hart().pc()));
+    return new Stop(hart().pc(), Optional.empty());
   }
 
   /** Translates as the hart would now. Empty if the address is not mapped. */
   public OptionalLong physicalAddress(final long address) {
-    final Hart hart = machine.hart();
+    final Hart hart = hart();
     final long physical = hart.translator().peek(hart.control().fetchContext(), address);
     return physical < 0 ? OptionalLong.empty() : OptionalLong.of(physical);
   }

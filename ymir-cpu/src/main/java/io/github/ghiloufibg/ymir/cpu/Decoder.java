@@ -52,13 +52,21 @@ public final class Decoder {
         op, raw >>> 7 & 0x1F, raw >>> 15 & 0x1F, raw >>> 20 & 0x1F, immediate(raw, op));
   }
 
+  /** PAUSE is one of the fences that order nothing (Zihintpause). */
+  private static int fence(final int raw, final int function3) {
+    if (raw == 0x0100_000F) {
+      return Op.PAUSE;
+    }
+    return function3 == 0 ? Op.FENCE : function3 == 1 ? Op.FENCE_I : Op.ILLEGAL;
+  }
+
   private static int operation(final int raw) {
     final int function3 = raw >>> 12 & 7;
     final int function7 = raw >>> 25;
     return switch (raw & 0x7F) {
       case 0x03 -> LOADS[function3];
       case 0x07 -> function3 == 2 ? Op.FLW : function3 == 3 ? Op.FLD : Op.ILLEGAL;
-      case 0x0F -> function3 == 0 ? Op.FENCE : function3 == 1 ? Op.FENCE_I : Op.ILLEGAL;
+      case 0x0F -> fence(raw, function3);
       case 0x13 -> integerImmediate(function3, function7);
       case 0x17 -> Op.AUIPC;
       case 0x1B -> wordImmediate(function3, function7);

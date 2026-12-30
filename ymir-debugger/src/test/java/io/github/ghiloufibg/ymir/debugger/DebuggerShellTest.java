@@ -21,11 +21,10 @@ import org.junit.jupiter.api.io.TempDir;
 class DebuggerShellTest {
   private static final long BASE = 0x8000_0000L;
 
-  private final Machine machine =
-      new Machine(
-          MachineConfiguration.deterministic().withRamSize(1L << 20),
-          value -> {},
-          Optional.empty());
+  private static final MachineConfiguration SMALL =
+      MachineConfiguration.deterministic().withRamSize(1L << 20);
+
+  private Machine machine = new Machine(SMALL, value -> {}, Optional.empty());
 
   @BeforeEach
   void loadProgram() {
@@ -57,6 +56,22 @@ class DebuggerShellTest {
 
     assertThat(machine.hart().pc()).isEqualTo(BASE + 4);
     assertThat(machine.hart().register(10)).isEqualTo(3);
+  }
+
+  @Test
+  void shows_every_hart() {
+    machine.close();
+    machine = new Machine(SMALL.withHarts(2), value -> {}, Optional.empty());
+    loadProgram();
+    machine.harts().get(1).setPc(BASE + 8);
+    machine.harts().get(1).setRegister(10, 0x77);
+
+    assertThat(run("step", "hart 1", "registers", "hart 2", "step", "hart"))
+        .contains("hart 0  0x0000000080000004 <loop>")
+        .contains("  hart 0  0x0000000080000004 <loop>\n* hart 1  0x0000000080000008")
+        .contains("a0   0x0000000000000077")
+        .contains("There is no hart 2")
+        .contains("* hart 0  0x0000000080000008"); // Looking at one does not let it run.
   }
 
   @Test

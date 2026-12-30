@@ -28,6 +28,7 @@ class DisassemblerTest {
           00C5B52F | amoadd.d   a0, a2, (a1)
           1005B52F | lr.d       a0, (a1)
           12B50073 | sfence.vma a0, a1
+          0100000F | pause
           852E     | add        a0, zero, a1
           10200073 | sret
           2588     | fld        fa0, 8(a1)

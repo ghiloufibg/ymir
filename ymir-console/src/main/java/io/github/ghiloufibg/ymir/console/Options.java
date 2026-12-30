@@ -42,6 +42,8 @@ record Options(
         --network          attach a network card. The guest can reach what the host can, and
                            10.0.2.2 is the host itself
         --memory MIB       RAM size, 256 by default
+        --harts N          number of harts (cores), 1 by default and at most 8. They take turns on
+                           one core of the host, so more of them are not faster
         --deterministic    let time follow executed instructions instead of the host's clock
         --restore FILE     go on from a snapshot. If it has a disk, --disk names the image: a file
                            that does not exist is created, one that exists must be unchanged
@@ -71,6 +73,7 @@ record Options(
     Path restore = null;
     Path snapshot = Path.of("ymir.snapshot");
     Long memory = null;
+    Integer harts = null;
     boolean network = false;
     boolean deterministic = false;
     Engine engine = Engine.COMPILER;
@@ -90,6 +93,7 @@ record Options(
         case "--append" -> commandLine = value(option, remaining);
         case "--until" -> until = value(option, remaining);
         case "--memory" -> memory = megabytes(value(option, remaining));
+        case "--harts" -> harts = harts(value(option, remaining));
         case "--network" -> network = true;
         case "--deterministic" -> deterministic = true;
         case "--restore" -> restore = Path.of(value(option, remaining));
@@ -100,9 +104,9 @@ record Options(
         default -> throw new YmirConfigurationException("Unknown option: " + option);
       }
     }
-    if (restore != null && (memory != null || deterministic || network)) {
+    if (restore != null && (memory != null || harts != null || deterministic || network)) {
       throw new YmirConfigurationException(
-          "--memory, --deterministic and --network come from the snapshot when restoring");
+          "--memory, --harts, --deterministic and --network come from the snapshot when restoring");
     }
     if (network && deterministic) {
       throw new YmirConfigurationException(
@@ -122,6 +126,7 @@ record Options(
             : Optional.empty(),
         new MachineConfiguration(
             memory == null ? MachineConfiguration.DEFAULT_RAM_SIZE : memory,
+            harts == null ? 1 : harts,
             deterministic ? ClockMode.DETERMINISTIC : ClockMode.REAL_TIME,
             true,
             engine),
@@ -141,6 +146,14 @@ record Options(
       throw new YmirConfigurationException(option + " needs a value");
     }
     return remaining.next();
+  }
+
+  private static int harts(final String text) {
+    try {
+      return Integer.parseInt(text);
+    } catch (final NumberFormatException e) {
+      throw new YmirConfigurationException("Not a number of harts: " + text, e);
+    }
   }
 
   private static long megabytes(final String text) {

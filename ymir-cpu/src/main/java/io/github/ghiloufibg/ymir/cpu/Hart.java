@@ -17,12 +17,18 @@ import java.util.function.LongSupplier;
 public final class Hart {
   private static final long NO_RESERVATION = -1;
 
+  private final int id;
   private final Bus bus;
+  private final Ram ram;
+  private final LongSupplier time;
   private final AddressTranslator translator;
   private final ControlRegisters control;
   private final long[] registers = new long[Instruction.DISCARD + 1];
   private final FloatingPointUnit floatingPoint;
   private final MemoryAccess access = new MemoryAccess();
+
+  /** Shared by all harts, since it depends only on the content of RAM. Null if disabled. */
+  private final Compiler compiler;
 
   /** Null if disabled. */
   private final FastInterpreter fastInterpreter;
@@ -35,6 +41,7 @@ public final class Hart {
   private long reservation = NO_RESERVATION;
   private boolean waiting;
   private boolean attentionNeeded;
+  private boolean paused;
   private ExecutionListener listener;
 
   public Hart(
@@ -44,15 +51,50 @@ public final class Hart {
       final LongSupplier time,
       final long resetAddress,
       final Engine engine) {
+    this(
+        0,
+        bus,
+        ram,
+        translator,
+        time,
+        resetAddress,
+        compiler(engine, ram),
+        engine != Engine.REFERENCE);
+  }
+
+  /** Another hart of the same machine, in the state that the first one has after a reset. */
+  public Hart(final Hart first, final int id, final AddressTranslator translator) {
+    this(
+        id,
+        first.bus,
+        first.ram,
+        translator,
+        first.time,
+        first.pc,
+        first.compiler,
+        first.fastInterpreter != null);
+  }
+
+  private Hart(
+      final int id,
+      final Bus bus,
+      final Ram ram,
+      final AddressTranslator translator,
+      final LongSupplier time,
+      final long resetAddress,
+      final Compiler compiler,
+      final boolean isFast) {
+    this.id = id;
     this.bus = bus;
+    this.ram = ram;
     this.translator = translator;
-    this.control = new ControlRegisters(translator, time);
+    this.time = time;
+    this.control = new ControlRegisters(id, translator, time);
     this.floatingPoint = new FloatingPointUnit(control);
     this.pc = resetAddress;
+    this.compiler = compiler;
     this.fastInterpreter =
-        engine == Engine.REFERENCE
-            ? null
-            : new FastInterpreter(this, registers, floatingPoint, ram, compiler(engine, ram));
+        isFast ? new FastInterpreter(this, registers, floatingPoint, ram, compiler) : null;
   }
 
   private static Compiler compiler(final Engine engine, final Ram ram) {
@@ -75,6 +117,10 @@ public final class Hart {
     control.transfer(state);
     floatingPoint.transfer(state);
     translator.transfer(state);
+  }
+
+  public int id() {
+    return id;
   }
 
   public ControlRegisters control() {
@@ -127,6 +173,18 @@ public final class Hart {
   /** Makes {@link #run} return early, because a device may have changed an interrupt. */
   public void requestAttention() {
     attentionNeeded = true;
+  }
+
+  /** Whether the hart has executed PAUSE since the last call, and so waits for another one. */
+  public boolean takePause() {
+    final boolean result = paused;
+    paused = false;
+    return result;
+  }
+
+  /** Must be called before another hart runs, which may write to the reserved address. */
+  public void cancelReservation() {
+    reservation = NO_RESERVATION;
   }
 
   boolean needsAttention() {
@@ -307,7 +365,11 @@ public final class Hart {
       case Op.REMUW -> x[rd] = Arithmetic.remainderUnsigned((int) a, (int) b);
 
       case Op.FENCE, Op.FENCE_I -> {
-        // One hart, no instruction cache: memory is always coherent.
+        // Harts take turns, and there is no instruction cache: memory is always coherent.
+      }
+      case Op.PAUSE -> {
+        paused = true;
+        attentionNeeded = true;
       }
       case Op.CSRRW, Op.CSRRS, Op.CSRRC, Op.CSRRWI, Op.CSRRSI, Op.CSRRCI ->
           accessControlRegister(instruction, a);

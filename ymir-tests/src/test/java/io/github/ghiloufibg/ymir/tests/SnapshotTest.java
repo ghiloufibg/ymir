@@ -52,8 +52,9 @@ class SnapshotTest {
     return new Machine(configuration, value -> {}, Optional.ofNullable(storage));
   }
 
-  private static Machine machineWithNetwork(final BlockStorage storage) {
-    return new Machine(SMALL, value -> {}, Optional.of(storage), Optional.of(new UnpluggedCable()));
+  private static Machine completeMachine(final BlockStorage storage) {
+    return new Machine(
+        SMALL.withHarts(3), value -> {}, Optional.of(storage), Optional.of(new UnpluggedCable()));
   }
 
   private void saveWithDisk() {
@@ -86,7 +87,7 @@ class SnapshotTest {
   void every_field_is_restored() {
     final Map<String, Object> saved;
     try (BlockStorage storage = FileBlockStorage.open(disk);
-        Machine machine = machineWithNetwork(storage)) {
+        Machine machine = completeMachine(storage)) {
       MachineFields.scramble(machine, new Random(1));
       saved = MachineFields.read(machine);
       SnapshotWriter.save(machine, snapshot);
@@ -108,6 +109,9 @@ class SnapshotTest {
     assertThat(saved)
         .containsKeys(
             "Hart.pc",
+            "Hart.pc of object 3",
+            "Turns.end",
+            "Clint.timeCompare",
             "Plic.claimed",
             "VirtQueue.nextUsed",
             "VirtQueue.nextUsed of object 3",

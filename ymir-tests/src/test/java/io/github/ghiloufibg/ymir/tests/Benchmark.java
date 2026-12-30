@@ -59,10 +59,10 @@ final class Benchmark {
   }
 
   private static double measure(final GuestSession guest) {
-    final long firstCycle = guest.machine().hart().control().cycles();
+    final long firstCycle = guest.machine().cycles();
     final long start = System.nanoTime();
     guest.command(WORK);
     final long nanos = System.nanoTime() - start;
-    return (guest.machine().hart().control().cycles() - firstCycle) * 1e3 / nanos;
+    return (guest.machine().cycles() - firstCycle) * 1e3 / nanos;
   }
 }

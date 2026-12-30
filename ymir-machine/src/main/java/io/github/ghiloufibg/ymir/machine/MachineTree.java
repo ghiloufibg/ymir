@@ -13,12 +13,16 @@ import io.github.ghiloufibg.ymir.fdt.Node;
 import io.github.ghiloufibg.ymir.fdt.Property;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /** Describes the machine as a device tree, with the names and values of QEMU's virt board. */
 final class MachineTree {
-  private static final int CPU_INTERRUPTS = 1;
-  private static final int PLIC = 2;
-  private static final int FINISHER = 3;
+  private static final int PLIC = 1;
+  private static final int FINISHER = 2;
+
+  /** The interrupt controller of the first hart. Those of the others follow. */
+  private static final int CPU_INTERRUPTS = 3;
+
   private static final int UART_CLOCK = 3_686_400;
   private static final int POWER_OFF_VALUE = 0x5555;
   private static final int REBOOT_VALUE = 0x7777;
@@ -31,6 +35,7 @@ final class MachineTree {
 
   static Node build(
       final long ramSize,
+      final int harts,
       final boolean hasDisk,
       final boolean hasNetwork,
       final String commandLine,
@@ -48,10 +53,10 @@ final class MachineTree {
                 "memory@80000000",
                 text("device_type", "memory"),
                 longs("reg", MemoryMap.RAM_BASE, ramSize)),
-            cpus(),
+            cpus(harts),
             syscon("poweroff", POWER_OFF_VALUE),
             syscon("reboot", REBOOT_VALUE),
-            soc(hasDisk, hasNetwork));
+            soc(harts, hasDisk, hasNetwork));
   }
 
   private static Node chosen(final String commandLine, final Range initrd, final byte[] seed) {
@@ -68,42 +73,54 @@ final class MachineTree {
     return new Node("chosen", properties, List.of());
   }
 
-  private static Node cpus() {
+  private static Node cpus(final int harts) {
+    return Node.of(
+            "cpus",
+            cells("#address-cells", 1),
+            cells("#size-cells", 0),
+            cells("timebase-frequency", (int) MemoryMap.TIMEBASE_FREQUENCY))
+        .with(IntStream.range(0, harts).mapToObj(MachineTree::cpu).toArray(Node[]::new));
+  }
+
+  private static Node cpu(final int hart) {
     final Node interrupts =
         Node.of(
             "interrupt-controller",
             cells("#interrupt-cells", 1),
             flag("interrupt-controller"),
             text("compatible", "riscv,cpu-intc"),
-            cells("phandle", CPU_INTERRUPTS));
-    final Node cpu =
-        Node.of(
-                "cpu@0",
-                text("device_type", "cpu"),
-                cells("reg", 0),
-                text("status", "okay"),
-                text("compatible", "riscv"),
-                text("riscv,isa", "rv64imafdc_zicntr_zicsr_zifencei"),
-                text("riscv,isa-base", "rv64i"),
-                text(
-                    "riscv,isa-extensions",
-                    "i",
-                    "m",
-                    "a",
-                    "f",
-                    "d",
-                    "c",
-                    "zicntr",
-                    "zicsr",
-                    "zifencei"),
-                text("mmu-type", "riscv,sv39"))
-            .with(interrupts);
+            cells("phandle", CPU_INTERRUPTS + hart));
     return Node.of(
-            "cpus",
-            cells("#address-cells", 1),
-            cells("#size-cells", 0),
-            cells("timebase-frequency", (int) MemoryMap.TIMEBASE_FREQUENCY))
-        .with(cpu);
+            "cpu@" + hart,
+            text("device_type", "cpu"),
+            cells("reg", hart),
+            text("status", "okay"),
+            text("compatible", "riscv"),
+            text("riscv,isa", "rv64imafdc_zicntr_zicsr_zifencei"),
+            text("riscv,isa-base", "rv64i"),
+            text(
+                "riscv,isa-extensions",
+                "i",
+                "m",
+                "a",
+                "f",
+                "d",
+                "c",
+                "zicntr",
+                "zicsr",
+                "zifencei"),
+            text("mmu-type", "riscv,sv39"))
+        .with(interrupts);
+  }
+
+  /** Which interrupts of the harts a controller drives, in the order of its outputs. */
+  private static Property outputs(final int harts, final int first, final int second) {
+    return cells(
+        "interrupts-extended",
+        IntStream.range(0, harts)
+            .map(hart -> CPU_INTERRUPTS + hart)
+            .flatMap(controller -> IntStream.of(controller, first, controller, second))
+            .toArray());
   }
 
   private static Node syscon(final String action, final int value) {
@@ -115,7 +132,7 @@ final class MachineTree {
         cells("value", value));
   }
 
-  private static Node soc(final boolean hasDisk, final boolean hasNetwork) {
+  private static Node soc(final int harts, final boolean hasDisk, final boolean hasNetwork) {
     final Node devices =
         Node.of(
             "soc",
@@ -135,12 +152,7 @@ final class MachineTree {
                     "clint@2000000",
                     text("compatible", "sifive,clint0", "riscv,clint0"),
                     longs("reg", MemoryMap.CLINT_BASE, MemoryMap.CLINT_SIZE),
-                    cells(
-                        "interrupts-extended",
-                        CPU_INTERRUPTS,
-                        Trap.MACHINE_SOFTWARE,
-                        CPU_INTERRUPTS,
-                        Trap.MACHINE_TIMER)),
+                    outputs(harts, Trap.MACHINE_SOFTWARE, Trap.MACHINE_TIMER)),
                 Node.of(
                     "plic@c000000",
                     text("compatible", "sifive,plic-1.0.0", "riscv,plic0"),
@@ -148,12 +160,7 @@ final class MachineTree {
                     cells("#address-cells", 0),
                     cells("#interrupt-cells", 1),
                     flag("interrupt-controller"),
-                    cells(
-                        "interrupts-extended",
-                        CPU_INTERRUPTS,
-                        Trap.MACHINE_EXTERNAL,
-                        CPU_INTERRUPTS,
-                        Trap.SUPERVISOR_EXTERNAL),
+                    outputs(harts, Trap.MACHINE_EXTERNAL, Trap.SUPERVISOR_EXTERNAL),
                     cells("riscv,ndev", Plic.SOURCES),
                     cells("phandle", PLIC)),
                 Node.of(

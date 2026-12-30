@@ -20,27 +20,29 @@ import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** Saves Linux in the middle of its work, and compares the restored machine with the original. */
 @Tag("boot")
 class SnapshotBootTest {
   private static final MachineConfiguration MACHINE = MachineConfiguration.deterministic();
   private static final long COMPARED_CYCLES = 15_000_000;
-  private static final long AT_THE_PROMPT = 40_000_000;
+  private static final long AT_THE_PROMPT = 60_000_000;
 
   @TempDir private Path directory;
 
   /** What can be observed of a machine that ran on. */
   private record Outcome(String trace, String output, Map<String, Object> fields) {}
 
-  private static Machine bootLinux(final BlockStorage storage, final StringBuilder output) {
+  private static Machine bootLinux(
+      final int harts, final BlockStorage storage, final StringBuilder output) {
+    final MachineConfiguration configuration = MACHINE.withHarts(harts);
     final Machine machine =
-        new Machine(MACHINE, value -> output.append((char) value), Optional.of(storage));
+        new Machine(configuration, value -> output.append((char) value), Optional.of(storage));
     BootLoader.load(
         machine,
-        MACHINE,
+        configuration,
         new BootImages(
             Fixtures.path("linux/fw_dynamic.bin"),
             Fixtures.path("linux/Image"),
@@ -64,8 +66,7 @@ class SnapshotBootTest {
 
   private static Outcome traceOn(final Machine machine, final StringBuilder output) {
     final int before = output.length();
-    final TraceFingerprint fingerprint = new TraceFingerprint(machine.hart());
-    machine.hart().setListener(fingerprint);
+    final TraceFingerprint fingerprint = TraceFingerprint.of(machine);
     runOn(machine);
     return new Outcome(
         fingerprint.toString(), output.substring(before), MachineFields.read(machine));
@@ -73,16 +74,27 @@ class SnapshotBootTest {
 
   /** In the firmware, in the early kernel, during the boot, and at the prompt. */
   @ParameterizedTest
-  @ValueSource(longs = {1_234_567, 9_000_001, 25_000_003, AT_THE_PROMPT})
-  void aRestoredMachineContinuesWithTheSameTrace(final long savedAt) throws IOException {
+  @CsvSource({
+    "1, 1_234_567",
+    "1, 9_000_001",
+    "1, 25_000_003",
+    "1, " + AT_THE_PROMPT,
+    "4, 25_000_003",
+    "4, " + AT_THE_PROMPT
+  })
+  void aRestoredMachineContinuesWithTheSameTrace(final int harts, final long savedAt)
+      throws IOException {
     final Path disk = Files.copy(Fixtures.path("linux/rootfs.ext4"), directory.resolve("disk"));
     final Path copy = directory.resolve("copy");
     final Path snapshot = directory.resolve("snapshot");
     final Outcome expected;
     final StringBuilder output = new StringBuilder();
     try (BlockStorage storage = FileBlockStorage.open(disk);
-        Machine original = bootLinux(storage, output)) {
+        Machine original = bootLinux(harts, storage, output)) {
       original.run(savedAt);
+      if (savedAt == AT_THE_PROMPT) {
+        assertThat(output).endsWith("# ");
+      }
       type(original, "ls /bi"); // Input that the guest has not read yet.
       SnapshotWriter.save(original, snapshot);
       expected = traceOn(original, output);
@@ -112,16 +124,18 @@ class SnapshotBootTest {
   @ParameterizedTest
   @EnumSource(names = {"INTERPRETER", "COMPILER", "EAGER_COMPILER"})
   void aSnapshotCanMoveToAnotherEngine(final Engine engine) throws IOException {
+    final StringBuilder output = new StringBuilder();
     final Path disk = Files.copy(Fixtures.path("linux/rootfs.ext4"), directory.resolve("disk"));
     final Path snapshot = directory.resolve("snapshot");
     try (BlockStorage storage = FileBlockStorage.open(disk);
-        Machine original = bootLinux(storage, new StringBuilder())) {
+        Machine original = bootLinux(3, storage, output)) {
       original.run(AT_THE_PROMPT);
+      assertThat(output).endsWith("# ");
       SnapshotWriter.save(original, snapshot);
       try (SnapshotReader reader = SnapshotReader.open(snapshot);
           BlockStorage copy = reader.openDisk(directory.resolve("copy"));
           Machine restored = reader.restore(engine, value -> {}, Optional.of(copy))) {
-        original.hart().setListener(new TraceFingerprint(original.hart())); // Reference engine.
+        TraceFingerprint.of(original); // Reference engine.
         runOn(original);
         runOn(restored);
 

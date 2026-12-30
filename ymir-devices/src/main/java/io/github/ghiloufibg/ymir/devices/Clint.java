@@ -3,31 +3,39 @@ package io.github.ghiloufibg.ymir.devices;
 import io.github.ghiloufibg.ymir.core.Device;
 import io.github.ghiloufibg.ymir.core.InterruptLine;
 import io.github.ghiloufibg.ymir.core.StateTransfer;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.LongSupplier;
 
-/** The core-local interruptor: software interrupt, timer and time comparison of one hart. */
+/** The core-local interruptor: a software interrupt and a timer for each hart. */
 public final class Clint implements Device {
-  private static final long SOFTWARE_INTERRUPT = 0;
   private static final long TIME_COMPARE = 0x4000;
   private static final long TIME = 0xBFF8;
 
   private final LongSupplier clock;
-  private final InterruptLine software;
-  private final InterruptLine timer;
-  private boolean softwarePending;
-  private long timeCompare = -1;
+  private final List<InterruptLine> software;
+  private final List<InterruptLine> timers;
+  private final int[] softwarePending;
+  private final long[] timeCompare;
   private long timeOffset;
 
-  public Clint(final LongSupplier clock, final InterruptLine software, final InterruptLine timer) {
+  /** The lists have one line for each hart. */
+  public Clint(
+      final LongSupplier clock,
+      final List<InterruptLine> software,
+      final List<InterruptLine> timers) {
     this.clock = clock;
-    this.software = software;
-    this.timer = timer;
+    this.software = List.copyOf(software);
+    this.timers = List.copyOf(timers);
+    this.softwarePending = new int[software.size()];
+    this.timeCompare = new long[timers.size()];
+    Arrays.fill(timeCompare, -1);
   }
 
-  /** Saves or restores the registers. The hart keeps the state of the wires. */
+  /** Saves or restores the registers. The harts keep the state of the wires. */
   public void transfer(final StateTransfer state) {
-    softwarePending = state.value(softwarePending);
-    timeCompare = state.value(timeCompare);
+    state.values(softwarePending);
+    state.values(timeCompare);
     timeOffset = state.value(timeOffset);
   }
 
@@ -35,50 +43,70 @@ public final class Clint implements Device {
     return clock.getAsLong() + timeOffset;
   }
 
-  /** Ticks until the timer interrupt, 0 if it is due, or {@link Long#MAX_VALUE} for never. */
-  public long ticksUntilTimer() {
+  /**
+   * Updates the timer wires. The machine calls this as time passes. Returns the ticks until the
+   * next timer that is not due yet, or {@link Long#MAX_VALUE} if there is none.
+   */
+  public long update() {
     final long now = time();
-    if (Long.compareUnsigned(now, timeCompare) >= 0) {
-      return 0;
+    long next = Long.MAX_VALUE;
+    for (int hart = 0; hart < timeCompare.length; hart++) {
+      final boolean due = Long.compareUnsigned(now, timeCompare[hart]) >= 0;
+      timers.get(hart).set(due);
+      final long remaining = timeCompare[hart] - now;
+      if (!due && remaining >= 0) {
+        next = Math.min(next, remaining);
+      }
     }
-    final long remaining = timeCompare - now;
-    return remaining < 0 ? Long.MAX_VALUE : remaining;
-  }
-
-  /** Updates the timer wire. The machine calls this as time passes. */
-  public void update() {
-    timer.set(ticksUntilTimer() == 0);
+    return next;
   }
 
   @Override
   public long read(final long offset, final int size) {
     final long register = offset & ~7L;
     final long value;
-    if (register == SOFTWARE_INTERRUPT) {
-      value = softwarePending ? 1 : 0;
-    } else if (register == TIME_COMPARE) {
-      value = timeCompare;
-    } else if (register == TIME) {
+    if (register == TIME) {
       value = time();
+    } else if (register >= TIME_COMPARE) {
+      final long hart = (register - TIME_COMPARE) / 8;
+      value = hart < timeCompare.length ? timeCompare[(int) hart] : 0;
     } else {
-      value = 0;
+      final long hart = register / 4;
+      value = software(hart) | software(hart + 1) << 32;
     }
     return RegisterAccess.extract(value, offset, size);
+  }
+
+  private long software(final long hart) {
+    return hart < softwarePending.length ? softwarePending[(int) hart] : 0;
   }
 
   @Override
   public void write(final long offset, final int size, final long value) {
     final long register = offset & ~7L;
-    if (register == SOFTWARE_INTERRUPT && (offset & 4) == 0) {
-      softwarePending = (value & 1) != 0;
-      software.set(softwarePending);
-    } else if (register == TIME_COMPARE) {
-      timeCompare = RegisterAccess.insert(timeCompare, offset, size, value);
-      update();
-    } else if (register == TIME) {
+    if (register == TIME) {
       final long time = time();
       timeOffset += RegisterAccess.insert(time, offset, size, value) - time;
       update();
+    } else if (register >= TIME_COMPARE) {
+      final long hart = (register - TIME_COMPARE) / 8;
+      if (hart < timeCompare.length) {
+        timeCompare[(int) hart] =
+            RegisterAccess.insert(timeCompare[(int) hart], offset, size, value);
+        update();
+      }
+    } else if (offset % 4 == 0) {
+      setSoftware(offset / 4, value);
+      if (size == 8) {
+        setSoftware(offset / 4 + 1, value >>> 32);
+      }
+    }
+  }
+
+  private void setSoftware(final long hart, final long value) {
+    if (hart < softwarePending.length) {
+      softwarePending[(int) hart] = (int) value & 1;
+      software.get((int) hart).set((value & 1) != 0);
     }
   }
 }

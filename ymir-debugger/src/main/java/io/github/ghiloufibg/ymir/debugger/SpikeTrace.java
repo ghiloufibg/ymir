@@ -30,7 +30,7 @@ public final class SpikeTrace implements ExecutionListener {
       final long instruction,
       final MemoryAccess access) {
     line.setLength(0);
-    line.append("core   0: ").append(privilege).append(' ');
+    line.append("core   ").append(hart.id()).append(": ").append(privilege).append(' ');
     appendHex(pc, 8);
     line.append(" (");
     appendHex(raw, Decoder.isCompressed(raw) ? 2 : 4);
@@ -63,7 +63,7 @@ public final class SpikeTrace implements ExecutionListener {
   private static boolean writesRegister(final int op) {
     final boolean branch = op >= Op.BEQ && op <= Op.BGEU;
     final boolean store = op >= Op.SB && op <= Op.SD;
-    final boolean fence = op == Op.FENCE || op == Op.FENCE_I;
+    final boolean fence = op >= Op.FENCE && op <= Op.PAUSE;
     return !branch && !store && !fence;
   }
 

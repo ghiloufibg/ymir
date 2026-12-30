@@ -2,6 +2,7 @@ package io.github.ghiloufibg.ymir.machine;
 
 import io.github.ghiloufibg.ymir.core.MemoryMap;
 import io.github.ghiloufibg.ymir.core.YmirImageException;
+import io.github.ghiloufibg.ymir.cpu.Hart;
 import io.github.ghiloufibg.ymir.fdt.DeviceTreeWriter;
 import io.github.ghiloufibg.ymir.memory.Ram;
 import java.io.IOException;
@@ -50,6 +51,7 @@ public final class BootLoader {
         DeviceTreeWriter.write(
             MachineTree.build(
                 ram.size(),
+                machine.harts().size(),
                 machine.hasDisk(),
                 machine.hasNetwork(),
                 images.commandLine(),
@@ -65,10 +67,13 @@ public final class BootLoader {
       ram.write(informationAddress + 8L * i, 8, information[i]);
     }
 
-    machine.hart().setPc(MemoryMap.RAM_BASE);
-    machine.hart().setRegister(HART_REGISTER, 0);
-    machine.hart().setRegister(DEVICE_TREE_REGISTER, treeAddress);
-    machine.hart().setRegister(BOOT_INFORMATION_REGISTER, informationAddress);
+    // All of them start, and the firmware lets one go on.
+    for (final Hart hart : machine.harts()) {
+      hart.setPc(MemoryMap.RAM_BASE);
+      hart.setRegister(HART_REGISTER, hart.id());
+      hart.setRegister(DEVICE_TREE_REGISTER, treeAddress);
+      hart.setRegister(BOOT_INFORMATION_REGISTER, informationAddress);
+    }
   }
 
   private static byte[] seed(final ClockMode mode) {

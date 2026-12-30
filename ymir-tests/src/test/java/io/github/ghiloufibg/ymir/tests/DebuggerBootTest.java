@@ -9,7 +9,8 @@ import io.github.ghiloufibg.ymir.machine.MachineConfiguration;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Debugs a booting kernel, and checks that the kernel cannot tell. */
 @Tag("boot")
@@ -22,22 +23,23 @@ class DebuggerBootTest {
           "console=ttyS0");
 
   /** Most of the way to the prompt. */
-  private static final long COMPARED_CYCLES = 35_000_000;
+  private static final long COMPARED_CYCLES = 45_000_000;
 
   private final SymbolTable symbols = SymbolTable.readSystemMap(Fixtures.path("linux/System.map"));
 
-  @Test
-  void stops_at_a_kernel_symbol_without_changing_the_boot() {
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void stopsAtAKernelSymbolWithoutChangingTheBoot(final int harts) {
     final String undisturbed;
-    try (GuestSession guest = session()) {
-      final TraceFingerprint fingerprint = listen(guest);
+    try (GuestSession guest = session(harts)) {
+      final TraceFingerprint fingerprint = TraceFingerprint.of(guest.machine());
       runToComparison(guest);
       undisturbed = fingerprint.toString();
     }
 
-    try (GuestSession guest = session()) {
+    try (GuestSession guest = session(harts)) {
       final Debugger debugger = new Debugger(guest.machine());
-      final TraceFingerprint fingerprint = listen(guest);
+      final TraceFingerprint fingerprint = TraceFingerprint.of(guest.machine());
       final long startKernel = symbols.address("start_kernel").orElseThrow();
       debugger.addBreakpoint(startKernel);
 
@@ -59,18 +61,13 @@ class DebuggerBootTest {
     }
   }
 
-  private static GuestSession session() {
-    return new GuestSession(MachineConfiguration.deterministic(), Optional.empty(), LINUX);
-  }
-
-  private static TraceFingerprint listen(final GuestSession guest) {
-    final TraceFingerprint fingerprint = new TraceFingerprint(guest.machine().hart());
-    guest.machine().hart().setListener(fingerprint);
-    return fingerprint;
+  private static GuestSession session(final int harts) {
+    return new GuestSession(
+        MachineConfiguration.deterministic().withHarts(harts), Optional.empty(), LINUX);
   }
 
   private static void runToComparison(final GuestSession guest) {
-    guest.machine().run(COMPARED_CYCLES - guest.machine().hart().control().cycles());
+    guest.machine().run(COMPARED_CYCLES - guest.machine().cycles());
   }
 
   private static String text(final Debugger debugger, final long address, final int length) {
