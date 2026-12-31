@@ -68,7 +68,7 @@ class DebuggerShellTest {
 
     assertThat(run("step", "hart 1", "registers", "hart 2", "step", "hart"))
         .contains("hart 0  0x0000000080000004 <loop>")
-        .contains("  hart 0  0x0000000080000004 <loop>\n* hart 1  0x0000000080000008")
+        .contains("  hart 0  0x0000000080000004 <loop>%n* hart 1  0x0000000080000008".formatted())
         .contains("a0   0x0000000000000077")
         .contains("There is no hart 2")
         .contains("* hart 0  0x0000000080000008"); // Looking at one does not let it run.

@@ -751,11 +751,11 @@ A hart with a listener uses the reference interpreter, since only that one repor
 
 ### ymir-console
 
-The program that you start. `Options` parses the command line, and `Main` runs the machine and handles its end. `HostTerminal` switches the terminal to *raw mode*, so that every key, Ctrl-C included, goes to the guest. It calls the C library directly, with Java's foreign function API:
+The program that you start. `Options` parses the command line, and `Main` runs the machine and handles its end. `HostTerminal` switches the terminal to *raw mode*, so that every key, Ctrl-C included, goes to the guest. It has one implementation for the C library of Linux and macOS and one for the Windows console, both calling the system directly with Java's foreign function API:
 
 ```java
-  private static final MethodHandle MAKE_RAW =
-      function("cfmakeraw", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+  private final Mode mode =
+      System.getProperty("os.name").startsWith("Windows") ? new WindowsConsole() : new Posix();
 ```
 
 `Keyboard` forwards the keys, and `EscapeFilter` finds Ctrl-A x and Ctrl-A s among them.
