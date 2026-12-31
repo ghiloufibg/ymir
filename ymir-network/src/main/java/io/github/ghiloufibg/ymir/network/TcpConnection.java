@@ -14,8 +14,7 @@ import java.util.function.Consumer;
  * other side. The guest's opening is only accepted once the host's socket is connected, so a
  * refused connection looks refused to the guest.
  *
- * <p>The network to the guest is short and its frames stay in order. So data ahead of a gap is not
- * kept but sent again, and there is no congestion control.
+ * <p>The network to the guest is short, so there is no congestion control.
  */
 final class TcpConnection {
   private static final int BUFFER_SIZE = 0xFFFF; // The largest window without scaling.
